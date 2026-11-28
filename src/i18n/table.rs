@@ -1,7 +1,7 @@
 //! Translations: one row per English string, columns [English, 简体中文, Bahasa Melayu, 日本語].
 //! `{0}`, `{1}`… are values filled in at run time and may be reordered.
 
-pub static ROWS: &[&[[&str; 4]]] = &[MAIN, KEYBOARD, MOUSE, GAMEPAD, DISPLAY, SPEAKERS, MIC, CAMERA, REPORT, MIC_HINT, QUICK, SHELL, POLISH, SYSTEM, DRIFT, MOTION, TOUCH];
+pub static ROWS: &[&[[&str; 4]]] = &[MAIN, KEYBOARD, MOUSE, GAMEPAD, DISPLAY, SPEAKERS, MIC, CAMERA, REPORT, MIC_HINT, QUICK, SHELL, POLISH, SYSTEM, DRIFT, MOTION, TOUCH, REFRESH];
 
 const MAIN: &[[&str; 4]] = &[
     ["Keyboard", "键盘", "Papan Kekunci", "キーボード"],
@@ -418,7 +418,7 @@ const SHELL: &[[&str; 4]] = &[
     ["Every key, stuck or double-typing keys, rollover", "每个按键、卡键或连击、多键同按", "Setiap kekunci, kekunci tersekat atau menaip dua kali, rollover", "全キー、引っかかりや二重入力、同時押し"],
     ["Buttons, scrolling, double-click problems", "按键、滚轮、双击问题", "Butang, tatal, masalah dwiklik", "ボタン、スクロール、ダブルクリックの不具合"],
     ["Buttons, triggers, stick drift and rumble", "按键、扳机、摇杆漂移和震动", "Butang, picu, hanyutan kayu bedik dan getaran", "ボタン、トリガー、スティックドリフト、振動"],
-    ["Dead pixels, backlight bleed, banding", "坏点、背光渗漏、色带", "Piksel mati, kebocoran lampu latar, jalur", "ドット抜け、バックライト漏れ、バンディング"],
+    ["Dead pixels, backlight bleed, banding, refresh rate", "坏点、背光渗漏、色带、刷新率", "Piksel mati, kebocoran lampu latar, jalur, kadar segar semula", "ドット抜け、バックライト漏れ、バンディング、リフレッシュレート"],
     ["Each speaker, and your microphone", "每个扬声器，以及你的麦克风", "Setiap pembesar suara, dan mikrofon anda", "各スピーカーとマイク"],
     ["Live picture, resolution and frame rate", "实时画面、分辨率和帧率", "Gambar langsung, resolusi dan kadar bingkai", "ライブ映像、解像度、フレームレート"],
     ["Make Nyanspect yours~ ♪", "把 Nyanspect 调成你喜欢的样子吧~ ♪", "Jadikan Nyanspect milik anda~ ♪", "Nyanspect を自分好みにしよう~ ♪"],
@@ -632,4 +632,27 @@ const TOUCH: &[[&str; 4]] = &[
     ["Not tried yet: {0}", "尚未尝试：{0}", "Belum dicuba: {0}", "まだ試していない：{0}"],
     ["Smooth two-finger scrolling works", "双指平滑滚动正常", "Tatal lancar dua jari berfungsi", "2本指のなめらかスクロールOK"],
     ["Pinch to zoom works", "双指缩放正常", "Cubit untuk zum berfungsi", "ピンチで拡大縮小OK"],
+];
+
+const REFRESH: &[[&str; 4]] = &[
+    ["Refresh rate & motion", "刷新率与动态", "Kadar segar semula & gerakan", "リフレッシュレートと動き"],
+    ["Moving pictures: measure the real refresh rate, and look for smearing and stutter", "动态画面：测量实际刷新率，并检查拖影和卡顿", "Gambar bergerak: ukur kadar segar semula sebenar, dan cari calitan serta gagap", "動く映像: 実際のリフレッシュレートを測り、にじみやカクつきを確認"],
+    ["Watch the cats run~ do they leave blurry trails?", "看小猫们奔跑~ 有没有留下模糊的拖影？", "Tengok kucing berlari~ ada kesan kabur di belakangnya?", "猫たちが走るのを見てね~ ぼやけた残像は出てる？"],
+    ["▶ Start", "▶ 开始", "▶ Mula", "▶ スタート"],
+    ["■ Stop", "■ 停止", "■ Henti", "■ ストップ"],
+    ["Measures how often your screen really updates, and moves cats at three speeds. Watch for blurry trails behind them (smearing) and jerky movement (stutter). Keep the window on the screen you want to test.", "测量屏幕实际的刷新频率，并让小猫以三种速度移动。留意它们身后是否有模糊的拖影（拖尾），以及移动是否卡顿（掉帧）。请把窗口放在要测试的屏幕上。", "Mengukur kekerapan sebenar skrin anda dikemas kini, dan menggerakkan kucing pada tiga kelajuan. Perhatikan kesan kabur di belakangnya (calitan) dan gerakan tersentak-sentak (gagap). Letakkan tetingkap pada skrin yang ingin diuji.", "画面が実際に何回更新されているかを測り、3つの速さで猫を動かします。猫の後ろのぼやけた残像（にじみ）や、カクカクした動き（カクつき）に注目してね。テストしたい画面にウィンドウを置いてください。"],
+    ["Unlimited", "无限制", "Tanpa had", "無制限"],
+    ["Measuring…", "测量中…", "Mengukur…", "測定中…"],
+    ["Frames aren't synced to the screen, so the rate can't be measured", "画面帧未与屏幕同步，无法测量刷新率", "Bingkai tidak diselaraskan dengan skrin, jadi kadar tidak dapat diukur", "フレームが画面と同期していないため、測定できません"],
+    ["measured {0} Hz", "实测 {0} Hz", "diukur {0} Hz", "実測 {0} Hz"],
+    ["{0} ms per frame", "每帧 {0} 毫秒", "{0} ms setiap bingkai", "1フレーム {0} ms"],
+    ["✔ Smooth: no frames came late", "✔ 流畅：没有帧延迟", "✔ Lancar: tiada bingkai lewat", "✔ なめらか: 遅れたフレームなし"],
+    ["⚠ {0}% of frames came late (stutter)", "⚠ {0}% 的帧延迟了（卡顿）", "⚠ {0}% bingkai lewat (gagap)", "⚠ {0}% のフレームが遅れた（カクつき）"],
+    ["Late frames usually mean the computer was busy, not that the screen is faulty. Close other apps and press Start again.", "帧延迟通常是因为电脑太忙，而不是屏幕有问题。请关闭其他应用后再按“开始”。", "Bingkai lewat biasanya bermaksud komputer sedang sibuk, bukan skrin rosak. Tutup aplikasi lain dan tekan Mula semula.", "フレームの遅れはたいていパソコンが忙しいせいで、画面の故障ではありません。他のアプリを閉じて、もう一度「スタート」を押してね。"],
+    ["Hold still for a couple of seconds~", "请稍等几秒~", "Tunggu sebentar~", "数秒待ってね~"],
+    ["Press Start to measure", "按“开始”进行测量", "Tekan Mula untuk mengukur", "「スタート」で測定"],
+    ["Refresh rate: couldn't be measured (frames aren't synced to the screen)", "刷新率：无法测量（画面帧未与屏幕同步）", "Kadar segar semula: tidak dapat diukur (bingkai tidak diselaraskan dengan skrin)", "リフレッシュレート: 測定できません（フレームが画面と同期していません）"],
+    ["Refresh rate: {0} (measured {1} Hz)", "刷新率：{0}（实测 {1} Hz）", "Kadar segar semula: {0} (diukur {1} Hz)", "リフレッシュレート: {0}（実測 {1} Hz）"],
+    ["Motion: smooth, no frames came late", "动态：流畅，没有帧延迟", "Gerakan: lancar, tiada bingkai lewat", "動き: なめらか、遅れたフレームなし"],
+    ["Motion: {0}% of frames came late (stutter)", "动态：{0}% 的帧延迟了（卡顿）", "Gerakan: {0}% bingkai lewat (gagap)", "動き: {0}% のフレームが遅れた（カクつき）"],
 ];

@@ -12,6 +12,7 @@ mod motion;
 mod mouse;
 mod pixels;
 mod quick;
+mod refresh;
 mod report;
 mod settings;
 mod shell;
@@ -154,6 +155,7 @@ impl App {
         app.speakers.load_settings(&saved);
         app.keyboard.apply_env_layout();
         app.touch.apply_demo();
+        app.pixels.apply_demo();
         app
     }
 

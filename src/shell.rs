@@ -22,7 +22,7 @@ fn blurb(tab: Tab) -> &'static str {
         Tab::Mouse => "Buttons, scrolling, double-click problems",
         Tab::Touch => "Touchscreen dead spots and touchpad gestures",
         Tab::Gamepad => "Buttons, triggers, stick drift and rumble",
-        Tab::Display => "Dead pixels, backlight bleed, banding",
+        Tab::Display => "Dead pixels, backlight bleed, banding, refresh rate",
         Tab::Audio => "Each speaker, and your microphone",
         Tab::Camera => "Live picture, resolution and frame rate",
         Tab::System => "Model, serial number, specs and battery health",

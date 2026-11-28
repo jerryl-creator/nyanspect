@@ -12,6 +12,8 @@ pub enum Mode {
     Uniformity,
     /// Smooth ramps: banding (visible steps) and colour tints.
     Gradients,
+    /// Not a fullscreen test: the refresh rate & motion card.
+    Refresh,
 }
 
 #[derive(Clone, Copy)]
@@ -58,16 +60,20 @@ fn screens(mode: Mode) -> Vec<Screen> {
             Screen { name: "Green ramp", fill: Fill::Ramp(Color32::from_rgb(0, 255, 0)) },
             Screen { name: "Blue ramp", fill: Fill::Ramp(Color32::from_rgb(0, 0, 255)) },
         ],
+        Mode::Refresh => vec![],
     }
 }
 
 impl Mode {
     const ALL: [Mode; 3] = [Mode::DeadPixels, Mode::Uniformity, Mode::Gradients];
+    /// The page's tabs: the fullscreen tests, then refresh rate.
+    const TABS: [Mode; 4] = [Mode::DeadPixels, Mode::Uniformity, Mode::Gradients, Mode::Refresh];
     fn label(self) -> &'static str {
         match self {
             Mode::DeadPixels => "Dead pixels",
             Mode::Uniformity => "Backlight & uniformity",
             Mode::Gradients => "Gradients",
+            Mode::Refresh => "Refresh rate & motion",
         }
     }
     fn hint(self) -> &'static str {
@@ -75,6 +81,7 @@ impl Mode {
             Mode::DeadPixels => "Solid colours: find dead (always black) and stuck (always one colour) pixels",
             Mode::Uniformity => "Black and grays: find backlight bleed, clouding and uneven brightness (best in a dark room)",
             Mode::Gradients => "Smooth ramps: find banding (visible steps) and colour tints",
+            Mode::Refresh => "Moving pictures: measure the real refresh rate, and look for smearing and stutter",
         }
     }
 }
@@ -104,6 +111,7 @@ pub struct PixelTest {
     pub screen_px: Option<(u32, u32)>,
     /// Which modes have been run at least once (for the report).
     pub done_modes: Vec<&'static str>,
+    pub refresh: crate::refresh::RefreshTest,
 }
 
 impl Default for PixelTest {
@@ -120,6 +128,7 @@ impl Default for PixelTest {
             marks: vec![],
             screen_px: None,
             done_modes: vec![],
+            refresh: Default::default(),
         }
     }
 }
@@ -136,7 +145,9 @@ impl PixelTest {
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, mascot: &mut Mascot, cjk: bool) {
-        if self.marks.is_empty() {
+        if self.mode == Mode::Refresh {
+            mascot.say(t("Watch the cats run~ do they leave blurry trails?"));
+        } else if self.marks.is_empty() {
             mascot.say(t("Look closely for dots that don't match~ (◎_◎)"));
         } else {
             mascot.say(tr!("{0} spot(s) marked. Check them in the Report tab~", self.marks.len()));
@@ -145,7 +156,7 @@ impl PixelTest {
 
         theme::card().show(ui, |ui| {
             ui.horizontal(|ui| {
-                let opts: Vec<_> = Mode::ALL.iter().map(|m| (*m, t(m.label()), t(m.hint()))).collect();
+                let opts: Vec<_> = Mode::TABS.iter().map(|m| (*m, t(m.label()), t(m.hint()))).collect();
                 if theme::segmented(ui, "disp-mode", &opts, &mut self.mode) {
                     self.index = 0;
                 }
@@ -154,6 +165,15 @@ impl PixelTest {
         });
         ui.add_space(12.0);
 
+        if self.mode == Mode::Refresh {
+            self.refresh.ui(ui, cjk);
+        } else {
+            self.fullscreen_cards(ui, time, cjk);
+        }
+        self.marks_card(ui, cjk);
+    }
+
+    fn fullscreen_cards(&mut self, ui: &mut egui::Ui, time: f32, cjk: bool) {
         ui.columns(2, |cols| {
             theme::card().show(&mut cols[0], |ui| {
                 match self.mode {
@@ -169,6 +189,7 @@ impl PixelTest {
                         bullet(ui, theme::LIGHT, t("Banding"), t("visible steps or stripes instead of a smooth fade"));
                         bullet(ui, theme::ACCENT, t("Tint"), t("the gray ramp looking pink, green or blue in places"));
                     }
+                    Mode::Refresh => {}
                 }
                 bullet(ui, theme::GLOW, t("Tip"), t("wipe the screen first so dust doesn't fool you"));
                 ui.add_space(12.0);
@@ -248,6 +269,9 @@ impl PixelTest {
             });
         });
 
+    }
+
+    fn marks_card(&mut self, ui: &mut egui::Ui, cjk: bool) {
         if !self.marks.is_empty() {
             ui.add_space(12.0);
             theme::card().show(ui, |ui| {
@@ -283,14 +307,17 @@ impl PixelTest {
     pub fn clear_results(&mut self) {
         self.marks.clear();
         self.done_modes.clear();
+        self.refresh.reset();
     }
 
     pub fn report(&self) -> crate::report::Section {
         use crate::report::{Section, Status};
         let status = if !self.marks.is_empty() {
             Status::Issue
-        } else if self.done_modes.is_empty() {
+        } else if self.done_modes.is_empty() && self.refresh.result.is_none() {
             Status::NotTested
+        } else if self.done_modes.is_empty() {
+            Status::InProgress
         } else {
             Status::Pass
         };
@@ -300,6 +327,18 @@ impl PixelTest {
         }
         if !self.done_modes.is_empty() {
             lines.push(tr!("Tests run: {0}", self.done_modes.iter().map(|m| t(m)).collect::<Vec<_>>().join(", ")));
+        }
+        if let Some(r) = self.refresh.result {
+            if r.vsync_off() {
+                lines.push(t("Refresh rate: couldn't be measured (frames aren't synced to the screen)").into());
+            } else {
+                lines.push(tr!("Refresh rate: {0} (measured {1} Hz)", r.label(), format!("{:.1}", r.hz)));
+                lines.push(if r.smooth() {
+                    t("Motion: smooth, no frames came late").into()
+                } else {
+                    tr!("Motion: {0}% of frames came late (stutter)", format!("{:.1}", r.late * 100.0))
+                });
+            }
         }
         if self.marks.is_empty() {
             if !self.done_modes.is_empty() {
@@ -311,6 +350,14 @@ impl PixelTest {
             }
         }
         Section { title: "Display", jp: "ディスプレイ", status, lines }
+    }
+
+    /// Dev: NYANSPECT_REFRESH opens the refresh rate tab and starts it.
+    pub fn apply_demo(&mut self) {
+        if std::env::var("NYANSPECT_REFRESH").is_ok() {
+            self.mode = Mode::Refresh;
+            self.refresh.apply_demo();
+        }
     }
 
     /// Dev/screenshots: start the fullscreen test in the given mode.
