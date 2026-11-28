@@ -13,6 +13,7 @@ pub enum Step {
     System,
     Keyboard,
     Mouse,
+    Touch,
     Display,
     Speakers,
     Microphone,
@@ -20,7 +21,7 @@ pub enum Step {
     Gamepad,
 }
 
-pub const STEPS: [Step; 8] = [Step::System, Step::Keyboard, Step::Mouse, Step::Display, Step::Speakers, Step::Microphone, Step::Camera, Step::Gamepad];
+pub const STEPS: [Step; 9] = [Step::System, Step::Keyboard, Step::Mouse, Step::Touch, Step::Display, Step::Speakers, Step::Microphone, Step::Camera, Step::Gamepad];
 
 impl Step {
     pub fn name(self) -> &'static str {
@@ -28,6 +29,7 @@ impl Step {
             Step::System => "System",
             Step::Keyboard => "Keyboard",
             Step::Mouse => "Mouse",
+            Step::Touch => "Touch",
             Step::Display => "Display",
             Step::Speakers => "Speakers",
             Step::Microphone => "Microphone",
@@ -41,6 +43,7 @@ impl Step {
             Step::System => "Check the model, serial number and battery health, then press Next.",
             Step::Keyboard => "Press every key once: each one lights up when it works. Press Next when you're done.",
             Step::Mouse => "Click each mouse button, scroll up and down, and double-click in the box.",
+            Step::Touch => "Laptop? Try the touchpad gestures. Touchscreen? Paint the whole box. Neither? Press Skip.",
             Step::Display => "Press “Start fullscreen test”, look for odd dots on every colour, then press Esc.",
             Step::Speakers => "Click each speaker circle and answer Yes or No under it.",
             Step::Microphone => "Press Start mic and talk, then Record 3 s & play back and say whether it sounded clear.",
@@ -225,10 +228,10 @@ mod tests {
         let mut q = QuickCheck::new();
         assert_eq!(q.advance(Status::Pass, false), Action::Goto(Step::Keyboard));
         assert_eq!(q.advance(Status::Pass, false), Action::Goto(Step::Mouse));
-        assert_eq!(q.advance(Status::NotTested, false), Action::Goto(Step::Display)); // untested → skipped
-        assert_eq!(q.advance(Status::InProgress, true), Action::Goto(Step::Speakers)); // Skip pressed
+        assert_eq!(q.advance(Status::NotTested, false), Action::Goto(Step::Touch)); // untested → skipped
+        assert_eq!(q.advance(Status::InProgress, true), Action::Goto(Step::Display)); // Skip pressed
         assert_eq!(q.outcomes[..4], [Outcome::Checked, Outcome::Checked, Outcome::Skipped, Outcome::Skipped]);
-        assert_eq!(q.skipped(), vec![Step::Mouse, Step::Display]);
+        assert_eq!(q.skipped(), vec![Step::Mouse, Step::Touch]);
     }
 
     #[test]

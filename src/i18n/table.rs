@@ -1,7 +1,7 @@
 //! Translations: one row per English string, columns [English, 简体中文, Bahasa Melayu, 日本語].
 //! `{0}`, `{1}`… are values filled in at run time and may be reordered.
 
-pub static ROWS: &[&[[&str; 4]]] = &[MAIN, KEYBOARD, MOUSE, GAMEPAD, DISPLAY, SPEAKERS, MIC, CAMERA, REPORT, MIC_HINT, QUICK, SHELL, POLISH, SYSTEM, DRIFT, MOTION];
+pub static ROWS: &[&[[&str; 4]]] = &[MAIN, KEYBOARD, MOUSE, GAMEPAD, DISPLAY, SPEAKERS, MIC, CAMERA, REPORT, MIC_HINT, QUICK, SHELL, POLISH, SYSTEM, DRIFT, MOTION, TOUCH];
 
 const MAIN: &[[&str; 4]] = &[
     ["Keyboard", "键盘", "Papan Kekunci", "キーボード"],
@@ -593,4 +593,43 @@ const MOTION: &[[&str; 4]] = &[
     ["Motion: tilted {0} of 3 ways, turned {1} of 3 ways", "体感：倾斜 {0}/3 个方向，转动 {1}/3 个方向", "Gerakan: condong {0} daripada 3 arah, pusing {1} daripada 3 arah", "モーション：傾き 3 方向中 {0}、回転 3 方向中 {1}"],
     ["Accelerometer at rest: {0} g (should be about 1 g)", "加速度计静止时：{0} g（应约为 1 g）", "Meter pecutan semasa rehat: {0} g (sepatutnya kira-kira 1 g)", "加速度センサー（静止時）：{0} g（約 1 g が正常）"],
     ["Gyroscope at rest: {0} °/s (should be near 0)", "陀螺仪静止时：{0} °/s（应接近 0）", "Giroskop semasa rehat: {0} °/s (sepatutnya hampir 0)", "ジャイロ（静止時）：{0} °/s（0 に近いのが正常）"],
+];
+
+const TOUCH: &[[&str; 4]] = &[
+    ["Touch", "触控", "Sentuh", "タッチ"],
+    ["Touchscreen dead spots and touchpad gestures", "触摸屏失灵区域和触控板手势", "Kawasan mati skrin sentuh dan gerak isyarat pad sentuh", "タッチスクリーンの反応しない場所とタッチパッドのジェスチャー"],
+    ["Laptop? Try the touchpad gestures. Touchscreen? Paint the whole box. Neither? Press Skip.", "笔记本？试试触控板手势。触摸屏？把整个框涂满。都没有？按“跳过”。", "Komputer riba? Cuba gerak isyarat pad sentuh. Skrin sentuh? Warnakan seluruh kotak. Tiada kedua-duanya? Tekan Langkau.", "ノートPC？タッチパッドのジェスチャーを試してね。タッチスクリーン？枠全体をなぞってね。どちらもない？「スキップ」を押してね。"],
+    ["Touchscreen", "触摸屏", "Skrin sentuh", "タッチスクリーン"],
+    ["Touchpad", "触控板", "Pad sentuh", "タッチパッド"],
+    ["{0} finger(s) on the screen~ ♪", "屏幕上有 {0} 根手指~ ♪", "{0} jari di skrin~ ♪", "画面に指が {0} 本~ ♪"],
+    ["The whole screen responds to touch! ＼(^o^)／", "整个屏幕都能响应触摸！＼(^o^)／", "Seluruh skrin bertindak balas kepada sentuhan! ＼(^o^)／", "画面全体がタッチに反応するよ！＼(^o^)／"],
+    ["Your touchpad works nicely~ (≧▽≦)", "你的触控板很好用~ (≧▽≦)", "Pad sentuh anda berfungsi dengan baik~ (≧▽≦)", "タッチパッドばっちり~ (≧▽≦)"],
+    ["Touch the screen, or try the touchpad gestures~", "摸摸屏幕，或者试试触控板手势~", "Sentuh skrin, atau cuba gerak isyarat pad sentuh~", "画面にタッチするか、タッチパッドのジェスチャーを試してね~"],
+    ["⛶ Fullscreen touch test", "⛶ 全屏触控测试", "⛶ Ujian sentuh skrin penuh", "⛶ 全画面タッチテスト"],
+    ["No touchscreen found on this computer", "这台电脑没有找到触摸屏", "Tiada skrin sentuh ditemui pada komputer ini", "このコンピューターにタッチスクリーンは見つかりません"],
+    ["No touchpad found on this computer", "这台电脑没有找到触控板", "Tiada pad sentuh ditemui pada komputer ini", "このコンピューターにタッチパッドは見つかりません"],
+    ["Touchscreen ({0} touch points)", "触摸屏（{0} 个触控点）", "Skrin sentuh ({0} titik sentuh)", "タッチスクリーン（{0} 点タッチ）"],
+    ["Paint the whole box with your fingers: every square should light up. Squares that stay dark are spots that don't respond. Put several fingers down at once to see how many it detects. The fullscreen test checks the edges too.", "用手指把整个框涂满：每个方格都应该亮起来。一直不亮的方格就是不响应的位置。同时放下几根手指，看看能识别几根。全屏测试还能检查屏幕边缘。", "Warnakan seluruh kotak dengan jari anda: setiap petak sepatutnya menyala. Petak yang kekal gelap ialah tempat yang tidak bertindak balas. Letakkan beberapa jari serentak untuk melihat berapa banyak yang dikesan. Ujian skrin penuh menyemak bahagian tepi juga.", "指で枠全体をなぞってください。すべてのマスが光るはずです。暗いままのマスは反応しない場所です。何本か同時に指を置くと、いくつ検出できるか分かります。全画面テストでは端も確認できます。"],
+    ["Touched {0}% · fingers now {1} · most at once {2}", "已触摸 {0}% · 当前手指 {1} · 最多同时 {2}", "Disentuh {0}% · jari sekarang {1} · paling banyak serentak {2}", "タッチ済み {0}% · 現在の指 {1} · 同時最大 {2}"],
+    ["Paint every square, including the edges · Esc or ✕ Done to finish", "涂满每个方格，包括边缘 · 按 Esc 或 ✕ 完成 结束", "Warnakan setiap petak, termasuk bahagian tepi · Esc atau ✕ Selesai untuk tamat", "端も含めて全部のマスをなぞってね · Esc か ✕ 完了 で終了"],
+    ["✕ Done", "✕ 完成", "✕ Selesai", "✕ 完了"],
+    ["Use the touchpad over this box", "在这个框上使用触控板", "Gunakan pad sentuh di atas kotak ini", "この枠の上でタッチパッドを使ってね"],
+    ["Use the touchpad, not a mouse. Move over the box, tap it, tap with two fingers, and scroll with two fingers every way. Pinch to zoom if your system supports it.", "请使用触控板，不要用鼠标。把指针移到框上，轻点，用两根手指轻点，再用两根手指往各个方向滚动。如果系统支持，也可以双指缩放。", "Gunakan pad sentuh, bukan tetikus. Gerakkan ke atas kotak, ketik, ketik dengan dua jari, dan tatal dengan dua jari ke semua arah. Cubit untuk zum jika sistem anda menyokongnya.", "マウスではなくタッチパッドを使ってください。枠の上に移動して、タップ、2本指でタップ、2本指であらゆる方向にスクロールしてください。対応していればピンチで拡大縮小も。"],
+    ["Move the pointer", "移动指针", "Gerakkan penuding", "ポインターを動かす"],
+    ["Tap to click", "轻点即点击", "Ketik untuk klik", "タップでクリック"],
+    ["Two-finger tap (right-click)", "双指轻点（右键）", "Ketik dua jari (klik kanan)", "2本指タップ（右クリック）"],
+    ["Two-finger scroll ↑", "双指滚动 ↑", "Tatal dua jari ↑", "2本指スクロール ↑"],
+    ["Two-finger scroll ↓", "双指滚动 ↓", "Tatal dua jari ↓", "2本指スクロール ↓"],
+    ["Two-finger scroll ←", "双指滚动 ←", "Tatal dua jari ←", "2本指スクロール ←"],
+    ["Two-finger scroll →", "双指滚动 →", "Tatal dua jari →", "2本指スクロール →"],
+    ["Smooth scrolling", "平滑滚动", "Tatal lancar", "なめらかスクロール"],
+    ["Pinch to zoom", "双指缩放", "Cubit untuk zum", "ピンチで拡大縮小"],
+    ["Sideways scrolling and pinch depend on the touchpad and system settings; the first five checks are the ones that matter.", "横向滚动和双指缩放取决于触控板和系统设置；前五项检查才是关键。", "Tatal ke sisi dan cubit bergantung pada pad sentuh dan tetapan sistem; lima semakan pertama yang penting.", "横スクロールとピンチはタッチパッドやシステム設定によります。大事なのは最初の5項目です。"],
+    ["Touchscreen: touched {0}% of the area, up to {1} fingers at once", "触摸屏：已触摸 {0}% 的区域，最多同时 {1} 根手指", "Skrin sentuh: {0}% kawasan disentuh, sehingga {1} jari serentak", "タッチスクリーン：領域の {0}% をタッチ、同時に最大 {1} 本"],
+    ["Touchscreen: none found", "触摸屏：未找到", "Skrin sentuh: tiada ditemui", "タッチスクリーン：見つかりません"],
+    ["Touchpad: {0} of 5 checks passed", "触控板：5 项检查通过 {0} 项", "Pad sentuh: {0} daripada 5 semakan lulus", "タッチパッド：5 項目中 {0} 項目OK"],
+    ["Touchpad: none found", "触控板：未找到", "Pad sentuh: tiada ditemui", "タッチパッド：見つかりません"],
+    ["Not tried yet: {0}", "尚未尝试：{0}", "Belum dicuba: {0}", "まだ試していない：{0}"],
+    ["Smooth two-finger scrolling works", "双指平滑滚动正常", "Tatal lancar dua jari berfungsi", "2本指のなめらかスクロールOK"],
+    ["Pinch to zoom works", "双指缩放正常", "Cubit untuk zum berfungsi", "ピンチで拡大縮小OK"],
 ];

@@ -20,6 +20,7 @@ mod sfx_audio;
 mod speakers;
 mod system;
 mod theme;
+mod touch;
 
 use eframe::egui::{self, Align2, Color32, Sense, Vec2};
 use eframe::{egui_wgpu, wgpu};
@@ -31,6 +32,7 @@ enum Tab {
     System,
     Keyboard,
     Mouse,
+    Touch,
     Gamepad,
     Display,
     Audio,
@@ -45,6 +47,7 @@ const TABS: &[(Tab, theme::Icon, &str, &str)] = &[
     (Tab::System, theme::Icon::System, "System", "システム"),
     (Tab::Keyboard, theme::Icon::Keyboard, "Keyboard", "キーボード"),
     (Tab::Mouse, theme::Icon::Mouse, "Mouse", "マウス"),
+    (Tab::Touch, theme::Icon::Touch, "Touch", "タッチ"),
     (Tab::Gamepad, theme::Icon::Gamepad, "Gamepad", "ゲームパッド"),
     (Tab::Display, theme::Icon::Display, "Display", "ディスプレイ"),
     (Tab::Audio, theme::Icon::Audio, "Audio", "オーディオ"),
@@ -63,6 +66,7 @@ struct App {
     speakers: speakers::SpeakerTest,
     mic: mic::MicTest,
     mouse: mouse::MouseTest,
+    touch: touch::TouchTest,
     gamepad: gamepad::GamepadTest,
     camera: camera::CameraTest,
     system: system::SystemPage,
@@ -116,6 +120,7 @@ impl App {
             speakers: speakers::SpeakerTest::new(),
             mic: mic::MicTest::default(),
             mouse: mouse::MouseTest::default(),
+            touch: touch::TouchTest::default(),
             gamepad: gamepad::GamepadTest::default(),
             camera: camera::CameraTest::default(),
             system: system::SystemPage::new(),
@@ -137,7 +142,7 @@ impl App {
         }
         // Ctrl +/- would zoom the app while someone is testing those keys.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        // Dev: NYANSPECT_QUICK=<step 0-7> starts the quick check at that step.
+        // Dev: NYANSPECT_QUICK=<step 0-8> starts the quick check at that step.
         if let Some(step) = std::env::var("NYANSPECT_QUICK").ok().and_then(|v| v.parse::<usize>().ok()) {
             let mut q = quick::QuickCheck::new();
             q.current = step.min(quick::STEPS.len() - 1);
@@ -148,6 +153,7 @@ impl App {
         app.pixels.load_settings(&saved);
         app.speakers.load_settings(&saved);
         app.keyboard.apply_env_layout();
+        app.touch.apply_demo();
         app
     }
 
@@ -157,6 +163,7 @@ impl App {
             quick::Step::System => self.system.report().status,
             quick::Step::Keyboard => self.keyboard.report().status,
             quick::Step::Mouse => self.mouse.report().status,
+            quick::Step::Touch => self.touch.report().status,
             quick::Step::Display => self.pixels.report().status,
             quick::Step::Speakers => self.speakers.report().status,
             quick::Step::Microphone => self.mic.report().status,
@@ -308,6 +315,12 @@ impl eframe::App for App {
             }
         }
         // Fullscreen display test takes over the whole window.
+        if self.touch.fullscreen {
+            self.touch.fullscreen_ui(ctx, ui);
+            let light = self.theme.is_light(ctx);
+            theme::finish_frame(ctx, light, None);
+            return;
+        }
         if self.pixels.running {
             self.pixels.fullscreen(ctx, ui);
             // Test colours are shown as they are, never flipped by the light theme.
@@ -390,6 +403,7 @@ impl eframe::App for App {
                     Tab::Settings => self.settings_page(ui),
                     Tab::Keyboard => self.keyboard.ui(ui, &mut self.mascot, self.cjk),
                     Tab::Mouse => self.mouse.ui(ui, &mut self.mascot, self.cjk),
+                    Tab::Touch => self.touch.ui(ui, &mut self.mascot, self.cjk),
                     Tab::Gamepad => self.gamepad.ui(ui, &mut self.mascot, self.cjk),
                     Tab::Display => self.pixels.ui(ui, &mut self.mascot, self.cjk),
                     Tab::Camera => self.camera.ui(ui, &mut self.mascot, self.cjk),
@@ -402,6 +416,7 @@ impl eframe::App for App {
                             self.system.report(),
                             self.keyboard.report(),
                             self.mouse.report(),
+                            self.touch.report(),
                             self.gamepad.report(),
                             self.pixels.report(),
                             self.speakers.report(),
@@ -450,6 +465,7 @@ fn tab_for(step: quick::Step) -> Tab {
         quick::Step::System => Tab::System,
         quick::Step::Keyboard => Tab::Keyboard,
         quick::Step::Mouse => Tab::Mouse,
+        quick::Step::Touch => Tab::Touch,
         quick::Step::Display => Tab::Display,
         quick::Step::Speakers | quick::Step::Microphone => Tab::Audio,
         quick::Step::Camera => Tab::Camera,

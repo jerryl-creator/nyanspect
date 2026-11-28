@@ -438,6 +438,7 @@ pub enum Icon {
     System,
     Keyboard,
     Mouse,
+    Touch,
     Gamepad,
     Display,
     Audio,
@@ -489,6 +490,19 @@ pub fn icon(p: &egui::Painter, kind: Icon, c: Pos2, size: f32, col: Color32) {
             frame(rect(-6.5, -10.0, 6.5, 10.0), 6.5);
             line(&[(-6.5, -2.0), (6.5, -2.0)]);
             line(&[(0.0, -10.0), (0.0, -2.0)]);
+        }
+        Icon::Touch => {
+            // A fingertip touching down, with ripples.
+            p.circle_filled(pt(0.0, 3.0), 2.6 * u, col);
+            p.circle_stroke(pt(0.0, 3.0), 6.0 * u, st);
+            let arc = |r: f32| {
+                let pts: Vec<Pos2> = (0..=12).map(|i| {
+                    let a = std::f32::consts::PI * (1.15 + 0.7 * i as f32 / 12.0);
+                    pt(0.0, 3.0) + Vec2::angled(a) * r * u
+                }).collect();
+                p.add(Shape::line(pts, st));
+            };
+            arc(10.0);
         }
         Icon::Gamepad => {
             frame(rect(-11.5, -6.5, 11.5, 6.5), 6.5);

@@ -20,6 +20,7 @@ fn blurb(tab: Tab) -> &'static str {
     match tab {
         Tab::Keyboard => "Every key, stuck or double-typing keys, rollover",
         Tab::Mouse => "Buttons, scrolling, double-click problems",
+        Tab::Touch => "Touchscreen dead spots and touchpad gestures",
         Tab::Gamepad => "Buttons, triggers, stick drift and rumble",
         Tab::Display => "Dead pixels, backlight bleed, banding",
         Tab::Audio => "Each speaker, and your microphone",
@@ -61,7 +62,7 @@ impl App {
     /// Work out every test page's result once for this frame.
     pub(crate) fn refresh_statuses(&mut self) {
         self.system.pull();
-        let tabs = [Tab::System, Tab::Keyboard, Tab::Mouse, Tab::Gamepad, Tab::Display, Tab::Audio, Tab::Camera];
+        let tabs = [Tab::System, Tab::Keyboard, Tab::Mouse, Tab::Touch, Tab::Gamepad, Tab::Display, Tab::Audio, Tab::Camera];
         self.statuses = tabs.iter().filter_map(|t| self.compute_status(*t).map(|s| (*t, s))).collect();
     }
 
@@ -74,6 +75,7 @@ impl App {
         Some(match tab {
             Tab::Keyboard => self.keyboard.report().status,
             Tab::Mouse => self.mouse.report().status,
+            Tab::Touch => self.touch.report().status,
             Tab::Gamepad => self.gamepad.report().status,
             Tab::Display => self.pixels.report().status,
             Tab::Camera => self.camera.report().status,
@@ -95,6 +97,7 @@ impl App {
     pub(crate) fn clear_all_results(&mut self) {
         self.keyboard.reset();
         self.mouse.reset();
+        self.touch.reset();
         self.gamepad.reset();
         self.pixels.clear_results();
         self.speakers.clear_results();
@@ -301,7 +304,7 @@ impl App {
     // ---------------------------------------------------------------- Home
 
     pub(crate) fn home_page(&mut self, ui: &mut egui::Ui) {
-        let tests = [Tab::System, Tab::Keyboard, Tab::Mouse, Tab::Display, Tab::Audio, Tab::Camera, Tab::Gamepad];
+        let tests = [Tab::System, Tab::Keyboard, Tab::Mouse, Tab::Touch, Tab::Display, Tab::Audio, Tab::Camera, Tab::Gamepad];
         let statuses: Vec<Status> = tests.iter().map(|t| self.tab_status(*t).unwrap_or(Status::NotTested)).collect();
         let tested = statuses.iter().filter(|s| **s != Status::NotTested).count();
         let issues = statuses.iter().filter(|s| **s == Status::Issue).count();
