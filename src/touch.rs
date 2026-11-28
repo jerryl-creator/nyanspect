@@ -70,12 +70,15 @@ pub struct TouchTest {
     pub fullscreen: bool,
     screen: Found,
     touchpad: Found,
+    /// Until this time, pointer moves and clicks come from the touchscreen (egui turns the
+    /// first finger into a pointer), so they don't count for the touchpad.
+    touch_until: f64,
 }
 
 impl Default for TouchTest {
     fn default() -> Self {
         let (screen, touchpad) = detect();
-        Self { cells: vec![false; COLS * ROWS], fingers: HashMap::new(), max_fingers: 0, pad: PadChecks::default(), fullscreen: false, screen, touchpad }
+        Self { cells: vec![false; COLS * ROWS], fingers: HashMap::new(), max_fingers: 0, pad: PadChecks::default(), fullscreen: false, screen, touchpad, touch_until: 0.0 }
     }
 }
 
@@ -130,22 +133,38 @@ impl TouchTest {
         Section { title: "Touch", jp: "タッチ", status, lines }
     }
 
-    /// Take this frame's touches: fill the cells under each finger.
+    /// Take this frame's touches: fingers that land in the area paint the cells they pass over.
     fn take_touches(&mut self, ctx: &egui::Context, area: Rect) {
-        let events = ctx.input(|i| i.events.clone());
+        let (events, touching, now) = ctx.input(|i| (i.events.clone(), i.any_touches(), i.time));
         for ev in events {
             if let egui::Event::Touch { id, phase, pos, .. } = ev {
+                self.touch_until = now + 0.6;
                 let n = Pos2::new((pos.x - area.left()) / area.width(), (pos.y - area.top()) / area.height());
                 match phase {
-                    egui::TouchPhase::Start | egui::TouchPhase::Move => {
+                    // Only fingers that start inside the area take part.
+                    egui::TouchPhase::Start if area.contains(pos) => {
                         self.fingers.insert(id.0, n);
                         self.fill(n);
+                    }
+                    egui::TouchPhase::Move => {
+                        if let Some(from) = self.fingers.insert(id.0, n) {
+                            self.fill_line(from, n);
+                        } else {
+                            self.fingers.remove(&id.0);
+                        }
                     }
                     egui::TouchPhase::End | egui::TouchPhase::Cancel => {
                         self.fingers.remove(&id.0);
                     }
+                    _ => {}
                 }
             }
+        }
+        // A lift the page didn't see (it happened on another page): egui still knows.
+        if !touching {
+            self.fingers.clear();
+        } else {
+            self.touch_until = now + 0.6;
         }
         self.max_fingers = self.max_fingers.max(self.fingers.len());
         if !self.fingers.is_empty() {
@@ -153,7 +172,17 @@ impl TouchTest {
         }
     }
 
-    /// Fill the cell at a position (0..1) and its neighbours under a fingertip.
+    /// Fill every cell along a finger's path, so a fast swipe leaves no gaps.
+    fn fill_line(&mut self, from: Pos2, to: Pos2) {
+        let cell = Vec2::new(1.0 / COLS as f32, 1.0 / ROWS as f32);
+        let steps = ((to.x - from.x).abs() / cell.x).max((to.y - from.y).abs() / cell.y);
+        let steps = (steps * 3.0).ceil().clamp(1.0, 200.0) as usize;
+        for k in 0..=steps {
+            self.fill(from.lerp(to, k as f32 / steps as f32));
+        }
+    }
+
+    /// Fill the cell at a position (0..1).
     fn fill(&mut self, n: Pos2) {
         if !(0.0..=1.0).contains(&n.x) || !(0.0..=1.0).contains(&n.y) {
             return;
@@ -176,6 +205,7 @@ impl TouchTest {
                 }
             }
         }
+        let p = &p.with_clip_rect(area.intersect(p.clip_rect()));
         let mut ids: Vec<&u64> = self.fingers.keys().collect();
         ids.sort();
         for (i, id) in ids.into_iter().enumerate() {
@@ -262,7 +292,8 @@ impl TouchTest {
                 // The pad: every gesture made over it counts.
                 let (pad, resp) = ui.allocate_exact_size(Vec2::new(360.0, 210.0), Sense::click());
                 let hovered = resp.hovered();
-                if hovered {
+                let from_touchscreen = ui.input(|i| i.time < self.touch_until || i.any_touches() || i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. })));
+                if hovered && !from_touchscreen {
                     let (moved, zoom, events) = ui.input(|i| (i.pointer.delta().length() > 0.5, i.zoom_delta(), i.events.clone()));
                     self.pad.moved |= moved;
                     self.pad.pinch |= (zoom - 1.0).abs() > 0.01;
@@ -287,10 +318,10 @@ impl TouchTest {
                         i.smooth_scroll_delta = Vec2::ZERO;
                     });
                 }
-                if resp.clicked() {
+                if resp.clicked() && !from_touchscreen {
                     self.pad.tap = true;
                 }
-                if resp.secondary_clicked() {
+                if resp.secondary_clicked() && !from_touchscreen {
                     self.pad.right = true;
                 }
                 let p = ui.painter();
@@ -388,7 +419,7 @@ fn detect() -> (Found, Found) {
         }
         let Ok(dev) = std::fs::read_to_string(e.path().join("dev")) else { continue };
         let Ok(props) = std::fs::read_to_string(format!("/run/udev/data/c{}", dev.trim())) else { continue };
-        let name = std::fs::read_to_string(e.path().join("device/name")).unwrap_or_default().trim().to_string();
+        let name = tidy_name(&std::fs::read_to_string(e.path().join("device/name")).unwrap_or_default());
         if props.lines().any(|l| l == "E:ID_INPUT_TOUCHSCREEN=1") && screen == Found::No {
             screen = Found::Yes(name.clone());
         }
@@ -400,6 +431,18 @@ fn detect() -> (Found, Found) {
         return (Found::Unknown, Found::Unknown);
     }
     (screen, pad)
+}
+
+/// "ELAN1200:00 04F3:309F Touchpad" → "ELAN1200 Touchpad": drop the bus and USB id codes.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn tidy_name(raw: &str) -> String {
+    let is_id = |w: &str| w.split_once(':').is_some_and(|(a, b)| a.len() == 4 && b.len() == 4 && w.chars().all(|c| c == ':' || c.is_ascii_hexdigit()));
+    let words: Vec<String> = raw
+        .split_whitespace()
+        .filter(|w| !is_id(w))
+        .map(|w| w.strip_suffix(":00").or_else(|| w.strip_suffix(":01")).unwrap_or(w).to_string())
+        .collect();
+    if words.is_empty() { raw.trim().to_string() } else { words.join(" ") }
 }
 
 #[cfg(windows)]
@@ -440,6 +483,22 @@ mod tests {
             }
         }
         assert!((t.coverage() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_fast_swipe_fills_every_cell_on_its_path() {
+        let mut t = TouchTest::default();
+        let y = 0.5 / ROWS as f32;
+        t.fill_line(Pos2::new(0.01, y), Pos2::new(0.99, y));
+        assert!(t.cells[..COLS].iter().all(|c| *c), "the whole top row");
+        assert_eq!(t.cells.iter().filter(|c| **c).count(), COLS);
+    }
+
+    #[test]
+    fn device_names_lose_their_id_codes() {
+        assert_eq!(tidy_name("ELAN1200:00 04F3:309F Touchpad\n"), "ELAN1200 Touchpad");
+        assert_eq!(tidy_name("SynPS/2 Synaptics TouchPad"), "SynPS/2 Synaptics TouchPad");
+        assert_eq!(tidy_name("ELAN2514:00 04F3:2A1C"), "ELAN2514");
     }
 
     #[test]
