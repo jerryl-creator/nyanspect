@@ -200,9 +200,12 @@ impl ReportTab {
                             });
                         });
                     });
-                    for l in &s.lines {
-                        ui.label(egui::RichText::new(format!("• {l}")).color(theme::TEXT));
-                    }
+                    // Left-aligned (labels inside columns are justified, which spreads wrapped lines out).
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                        for l in &s.lines {
+                            ui.label(egui::RichText::new(format!("• {l}")).color(theme::TEXT));
+                        }
+                    });
                 });
                 ui.add_space(12.0);
             }

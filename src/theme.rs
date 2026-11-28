@@ -358,6 +358,14 @@ pub fn star(painter: &egui::Painter, c: Pos2, size: f32, color: Color32) {
 
 // ---------- widgets ----------
 
+/// Make sliders fit a card: the track shrinks so its value box and (translated) label still
+/// fit on the row, instead of a fixed width pushing the card past the window edge.
+pub fn fit_sliders(ui: &mut Ui, labels: &[&str]) {
+    let label_w = labels.iter().map(|l| ui.painter().layout_no_wrap(l.to_string(), egui::FontId::proportional(14.0), Color32::WHITE).size().x).fold(0.0, f32::max);
+    // The value box (~80) and the gaps around it.
+    ui.spacing_mut().slider_width = (ui.available_width() - label_w - 110.0).clamp(80.0, 260.0);
+}
+
 /// A small status pill ("✔ Left" once done). In a wrapping row it starts a new line when it
 /// won't fit, instead of being squeezed into a tall, narrow pill.
 pub fn chip(ui: &mut Ui, label: &str, ok: bool, size: f32) {

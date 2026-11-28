@@ -398,6 +398,7 @@ impl SpeakerTest {
                     ui.selectable_value(&mut s.wave, Wave::Square, tc("wave", "Square"));
                     ui.selectable_value(&mut s.wave, Wave::Noise, t("White noise"));
                 });
+                theme::fit_sliders(ui, &[t("Frequency"), t("Volume"), t("Sweep length")]);
                 ui.add(egui::Slider::new(&mut s.freq, 20.0..=20000.0).logarithmic(true).suffix(" Hz").text(t("Frequency")));
                 ui.add(egui::Slider::new(&mut s.volume, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text(t("Volume")));
                 ui.add(egui::Slider::new(&mut s.sweep_secs, 3.0..=30.0).suffix(" s").text(t("Sweep length")));

@@ -383,7 +383,9 @@ impl eframe::App for App {
                 ui.add_space((1.0 - appear) * 24.0);
                 self.keyboard.fit_height = ui.available_height();
                 self.mouse.fit_height = ui.available_height();
-                egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| match self.tab {
+                // Each page keeps its own scroll position (one shared position opened
+                // pages already scrolled down after scrolling another page).
+                egui::ScrollArea::vertical().id_salt(("page", self.tab as u8)).auto_shrink([false; 2]).show(ui, |ui| match self.tab {
                     Tab::Home => self.home_page(ui),
                     Tab::Settings => self.settings_page(ui),
                     Tab::Keyboard => self.keyboard.ui(ui, &mut self.mascot, self.cjk),

@@ -201,6 +201,7 @@ impl PixelTest {
             theme::card().show(&mut cols[1], |ui| {
                 theme::card_title(ui, "Options", "設定", cjk);
                 ui.checkbox(&mut self.auto_cycle, t("Auto-cycle screens"));
+                theme::fit_sliders(ui, &[t("per screen")]);
                 ui.add_enabled(
                     self.auto_cycle,
                     egui::Slider::new(&mut self.cycle_secs, 0.5..=10.0).suffix(" s").text(t("per screen")),
