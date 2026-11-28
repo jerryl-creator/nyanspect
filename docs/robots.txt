@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://jerryl-creator.github.io/nyanspect/sitemap.xml
