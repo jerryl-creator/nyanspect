@@ -1,7 +1,7 @@
 //! Translations: one row per English string, columns [English, 简体中文, Bahasa Melayu, 日本語].
 //! `{0}`, `{1}`… are values filled in at run time and may be reordered.
 
-pub static ROWS: &[&[[&str; 4]]] = &[MAIN, KEYBOARD, MOUSE, GAMEPAD, DISPLAY, SPEAKERS, MIC, CAMERA, REPORT, MIC_HINT, QUICK, SHELL, POLISH, SYSTEM, DRIFT, MOTION, TOUCH, REFRESH];
+pub static ROWS: &[&[[&str; 4]]] = &[MAIN, KEYBOARD, MOUSE, GAMEPAD, DISPLAY, SPEAKERS, MIC, CAMERA, REPORT, MIC_HINT, QUICK, SHELL, POLISH, SYSTEM, DRIFT, MOTION, TOUCH, REFRESH, BATTERY];
 
 const MAIN: &[[&str; 4]] = &[
     ["Keyboard", "键盘", "Papan Kekunci", "キーボード"],
@@ -656,4 +656,33 @@ const REFRESH: &[[&str; 4]] = &[
     ["Refresh rate: {0} (measured {1} Hz)", "刷新率：{0}（实测 {1} Hz）", "Kadar segar semula: {0} (diukur {1} Hz)", "リフレッシュレート: {0}（実測 {1} Hz）"],
     ["Motion: smooth, no frames came late", "动态：流畅，没有帧延迟", "Gerakan: lancar, tiada bingkai lewat", "動き: なめらか、遅れたフレームなし"],
     ["Motion: {0}% of frames came late (stutter)", "动态：{0}% 的帧延迟了（卡顿）", "Gerakan: {0}% bingkai lewat (gagap)", "動き: {0}% のフレームが遅れた（カクつき）"],
+];
+
+const BATTERY: &[[&str; 4]] = &[
+    ["Battery test", "电池测试", "Ujian bateri", "バッテリーテスト"],
+    ["Unplug the charger, press Start and leave it running for 5 to 10 minutes while using the computer as usual. Plug the charger in during the test to see how fast it charges.", "拔掉充电器，按“开始”，像平常一样使用电脑 5 到 10 分钟。测试中插上充电器，可以看到充电速度。", "Cabut pengecas, tekan Mula dan biarkan selama 5 hingga 10 minit sambil menggunakan komputer seperti biasa. Pasang pengecas semasa ujian untuk melihat kelajuan pengecasan.", "充電器を外して「スタート」を押し、いつも通り使いながら5〜10分待ってね。テスト中に充電器をつなぐと、充電の速さもわかります。"],
+    ["● Testing on battery · {0}", "● 正在用电池测试 · {0}", "● Menguji dengan bateri · {0}", "● バッテリーでテスト中 · {0}"],
+    ["● Charging · {0}", "● 充电中 · {0}", "● Mengecas · {0}", "● 充電中 · {0}"],
+    ["The battery is full or not charging: unplug the charger to test it.", "电池已充满或未在充电：请拔掉充电器进行测试。", "Bateri penuh atau tidak mengecas: cabut pengecas untuk mengujinya.", "満充電か充電していない状態です。テストするには充電器を外してね。"],
+    ["Reading the battery…", "正在读取电池…", "Membaca bateri…", "バッテリーを読み取り中…"],
+    ["Charge", "电量", "Cas", "残量"],
+    ["This battery doesn't report its power.", "此电池不提供功率数据。", "Bateri ini tidak melaporkan kuasanya.", "このバッテリーは電力を報告しません。"],
+    ["A full charge lasts about", "充满电约可使用", "Cas penuh tahan kira-kira", "満充電での駆動時間（目安）"],
+    ["Drain", "耗电速度", "Susutan", "消費ペース"],
+    ["{0}% per hour", "每小时 {0}%", "{0}% sejam", "1時間に {0}%"],
+    ["Average use", "平均功耗", "Penggunaan purata", "平均消費電力"],
+    ["Measured", "实测", "Diukur", "測定"],
+    ["The charge hasn't dropped enough to estimate yet: let it run longer.", "电量下降还不够，无法估算：请让测试继续运行。", "Cas belum susut cukup untuk dianggarkan: biarkan berjalan lebih lama.", "まだ推定できるほど減っていません。もう少し待ってね。"],
+    ["Early estimate: run at least 5 minutes for a steadier figure.", "初步估算：至少运行 5 分钟，数值更稳定。", "Anggaran awal: jalankan sekurang-kurangnya 5 minit untuk angka lebih stabil.", "仮の推定です。5分以上測ると安定します。"],
+    ["Charging at", "充电功率", "Mengecas pada", "充電電力"],
+    ["Charged", "已充", "Dicas", "充電量"],
+    ["Charging slows down as the battery fills, so a low figure near full is normal.", "电池越接近充满，充电越慢，接近满电时数值偏低是正常的。", "Pengecasan menjadi perlahan apabila bateri hampir penuh, jadi angka rendah itu biasa.", "満充電に近づくと充電は遅くなるので、低い値でも正常です。"],
+    ["⚠ Sudden drop from {0}% to {1}%: a sign of a failing battery.", "⚠ 电量从 {0}% 突降到 {1}%：电池可能即将损坏。", "⚠ Susutan mendadak daripada {0}% ke {1}%: tanda bateri semakin rosak.", "⚠ {0}% から {1}% へ急に減りました。バッテリー劣化のサインです。"],
+    ["Battery drain test: {0}, from {1}% to {2}%", "电池耗电测试：{0}，从 {1}% 到 {2}%", "Ujian susutan bateri: {0}, daripada {1}% ke {2}%", "バッテリー消費テスト: {0}、{1}% から {2}%"],
+    ["Average use while testing: {0} W", "测试期间平均功耗：{0} W", "Penggunaan purata semasa ujian: {0} W", "テスト中の平均消費電力: {0} W"],
+    ["A full charge would last about {0}", "充满电预计可使用约 {0}", "Cas penuh dijangka tahan kira-kira {0}", "満充電での駆動時間は約 {0}"],
+    ["Charging test: {0} W on average over {1}", "充电测试：{1} 内平均 {0} W", "Ujian pengecasan: purata {0} W sepanjang {1}", "充電テスト: {1} の平均 {0} W"],
+    ["Sudden drop from {0}% to {1}%: the battery may be failing", "电量从 {0}% 突降到 {1}%：电池可能即将损坏", "Susutan mendadak daripada {0}% ke {1}%: bateri mungkin semakin rosak", "{0}% から {1}% への急な低下: バッテリー故障の可能性"],
+    ["{0} s", "{0} 秒", "{0} s", "{0} 秒"],
+    ["{0} min {1} s", "{0} 分 {1} 秒", "{0} min {1} s", "{0} 分 {1} 秒"],
 ];

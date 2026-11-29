@@ -10,6 +10,8 @@ use crate::report::{Section, Status};
 use crate::theme::{self, alpha, Mascot};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// Below this share of its original capacity a battery counts as worn (the usual threshold
 /// for "consider replacing it").
@@ -193,6 +195,8 @@ fn driverless_gpus(_known: &[Gpu]) -> Vec<Gpu> {
 enum Msg {
     Info(Info),
     Batteries(Result<Vec<Battery>, String>),
+    /// A battery test reading, with the wall-clock time it was taken.
+    Sample(f64, Vec<Battery>),
 }
 
 pub struct SystemPage {
@@ -206,6 +210,9 @@ pub struct SystemPage {
     /// The page has been opened: until then it doesn't count as checked.
     viewed: bool,
     copied_at: Option<f64>,
+    pub test: crate::battery_test::BatteryTest,
+    /// Tells the battery test's reading thread to stop.
+    sampler: Option<Arc<AtomicBool>>,
 }
 
 impl SystemPage {
@@ -219,7 +226,9 @@ impl SystemPage {
                 let _ = worker.send(Msg::Info(collect()));
             })
             .ok();
-        Self { info: None, batteries: None, tx, rx, battery_asked: 0.0, battery_pending: true, viewed: false, copied_at: None }
+        let mut test = crate::battery_test::BatteryTest::default();
+        test.apply_demo();
+        Self { info: None, batteries: None, tx, rx, battery_asked: 0.0, battery_pending: true, viewed: false, copied_at: None, test, sampler: None }
     }
 
     /// Pick up results from the background thread (called every frame, so the report has them
@@ -232,8 +241,42 @@ impl SystemPage {
                     self.batteries = Some(b);
                     self.battery_pending = false;
                 }
+                Msg::Sample(at, b) => {
+                    self.test.feed(at, &b);
+                    self.batteries = Some(Ok(b));
+                }
             }
         }
+    }
+
+    /// Start or stop the battery test's reading thread to match the test. Called every
+    /// frame, on every page. Reading on its own thread means a minimised window (which
+    /// stops drawing) misses nothing.
+    pub fn tick(&mut self, ctx: &egui::Context) {
+        if !self.test.running {
+            if let Some(stop) = self.sampler.take() {
+                stop.store(true, Ordering::Relaxed);
+            }
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+        if self.sampler.is_some() {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        self.sampler = Some(stop.clone());
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                if let Ok(b) = read_batteries() {
+                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+                    if tx.send(Msg::Sample(at, b)).is_err() {
+                        break;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs_f64(crate::battery_test::EVERY_SECS));
+            }
+        });
     }
 
     fn refresh_battery(&mut self, now: f64) {
@@ -250,6 +293,7 @@ impl SystemPage {
 
     pub fn clear_results(&mut self) {
         self.viewed = false;
+        self.test = Default::default();
     }
 
     fn batteries(&self) -> &[Battery] {
@@ -295,7 +339,7 @@ impl SystemPage {
             Status::NotTested
         } else if self.info.is_none() {
             Status::InProgress
-        } else if worn {
+        } else if worn || self.test.jump.is_some() {
             Status::Issue
         } else {
             Status::Pass
@@ -343,6 +387,7 @@ impl SystemPage {
             Some(Err(e)) => lines.push(tr!("Battery: couldn't read it ({0})", e)),
             None => {}
         }
+        lines.extend(self.test.report_lines());
         Section { title: "System", jp: "システム", status, lines }
     }
 
@@ -465,6 +510,10 @@ impl SystemPage {
                 }
             }
         });
+        if !self.batteries().is_empty() {
+            ui.add_space(12.0);
+            self.test.ui(ui, cjk);
+        }
     }
 }
 
@@ -545,7 +594,7 @@ fn battery_ui(ui: &mut egui::Ui, b: &Battery) {
 }
 
 /// "2 h 15 min" / "48 min".
-fn duration_text(minutes: u32) -> String {
+pub(crate) fn duration_text(minutes: u32) -> String {
     let (h, m) = (minutes / 60, minutes % 60);
     if h == 0 { tr!("{0} min", m) } else { tr!("{0} h {1} min", h, m) }
 }
@@ -1011,6 +1060,11 @@ fn linux_charge_limit() -> Option<u32> {
 #[cfg(not(target_os = "linux"))]
 fn linux_charge_limit() -> Option<u32> {
     None
+}
+
+/// A made-up battery, for screenshots and tests.
+pub(crate) fn demo_battery() -> Battery {
+    demo_batteries("good").remove(0)
 }
 
 /// Dev: NYANSPECT_BATTERY_DEMO=good|worn|none for screenshots.

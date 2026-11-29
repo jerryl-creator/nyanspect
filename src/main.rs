@@ -2,6 +2,7 @@
 
 #[macro_use]
 mod i18n;
+mod battery_test;
 mod camera;
 mod chatter;
 mod gamepad;
@@ -355,6 +356,8 @@ impl eframe::App for App {
         self.gamepad.poll(ctx);
 
         self.speakers.follow_device(ctx.input(|i| i.time));
+        // The battery test keeps reading while other pages are open.
+        self.system.tick(ctx);
         if self.tab != Tab::Audio {
             self.speakers.stop();
             // Privacy: the microphone is only ever open while the Audio tab is showing.
