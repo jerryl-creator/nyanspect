@@ -9,6 +9,7 @@ use crate::theme::{self, alpha, Mascot};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const RECORD_SECS: f32 = 3.0;
@@ -43,6 +44,10 @@ pub struct MicTest {
     signal_seen: bool,
     /// Listened for a while and heard nothing at all. (A quick start and stop doesn't count.)
     silent: bool,
+    /// Set by the stream when its device goes away (unplugged, or the default changed).
+    lost: Arc<AtomicBool>,
+    /// The mic disappeared and there was no other one to move to.
+    disconnected: bool,
 }
 
 impl Default for MicTest {
@@ -60,6 +65,8 @@ impl Default for MicTest {
             played_back: false,
             signal_seen: false,
             silent: false,
+            lost: Default::default(),
+            disconnected: false,
         }
     }
 }
@@ -83,6 +90,7 @@ impl MicTest {
         self.played_back = false;
         self.peak_hold = 0.0;
         self.device_name.clear();
+        self.disconnected = false;
         self.error = None;
     }
 
@@ -146,7 +154,14 @@ impl MicTest {
         }
         self.peak_hold = 0.0;
         let shared = self.shared.clone();
-        let err_fn = |e| eprintln!("microphone error: {e}");
+        let lost = Arc::new(AtomicBool::new(false));
+        self.lost = lost.clone();
+        let err_fn = move |e: cpal::Error| {
+            eprintln!("microphone error: {e}");
+            if matches!(e.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated) {
+                lost.store(true, Ordering::Relaxed);
+            }
+        };
 
         macro_rules! build {
             ($t:ty) => {
@@ -199,8 +214,38 @@ impl MicTest {
         Ok(())
     }
 
+    /// The open mic went away: move to the current one, if there is one. (Without this the
+    /// meter froze until Stop and Start were pressed.)
+    fn follow_device(&mut self, now: f64) {
+        if !self.is_on() || !self.lost.load(Ordering::Relaxed) {
+            return;
+        }
+        let old = self.device_name.clone();
+        self.stop();
+        let reopened = self.start();
+        self.after_reopen(old, reopened.is_ok(), now);
+    }
+
+    /// Tidy up after trying to reopen; `old` is the name of the mic that went away.
+    fn after_reopen(&mut self, old: String, reopened: bool, now: f64) {
+        self.disconnected = !reopened;
+        if !reopened {
+            // Unplugging isn't a fault: keep what was found, and say what happened.
+            self.device_name = old;
+        } else if self.device_name != old {
+            // A different microphone: the earlier results aren't about it.
+            self.max_db = None;
+            self.playback_ok = None;
+            self.played_back = false;
+            self.silent = false;
+        }
+        self.signal_seen = false;
+        self.started_at = now;
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui, mascot: &mut Mascot, cjk: bool, speakers: &SpeakerTest) {
         let now = ui.input(|i| i.time);
+        self.follow_device(now);
         let (history, rms, recording_progress, finished) = {
             let mut s = self.shared.lock().unwrap();
             let prog = s.recording.as_ref().map(|r| r.len() as f32 / (self.rate as f32 * RECORD_SECS));
@@ -254,6 +299,7 @@ impl MicTest {
                         if self.is_on() {
                             self.stop();
                         } else {
+                            self.disconnected = false;
                             self.error = self.start().err();
                             self.started_at = now;
                             self.signal_seen = false;
@@ -275,6 +321,9 @@ impl MicTest {
 
             if let Some(e) = &self.error {
                 ui.colored_label(theme::ACCENT, tr!("Couldn't open the microphone: {0}", e));
+            }
+            if self.disconnected {
+                ui.colored_label(theme::GLINT, t("The microphone was disconnected. Plug one in, then press Start mic."));
             }
 
             // Level meter (-60 dB … 0 dB) with peak hold.
@@ -356,6 +405,21 @@ mod tests {
         // Started and stopped straight away: not a verdict yet.
         m.device_name = "Mic".into();
         assert_eq!(m.report().status, Status::InProgress);
+    }
+
+    #[test]
+    fn results_belong_to_the_microphone_they_came_from() {
+        let mut m = MicTest { device_name: "Headset".into(), max_db: Some(-12.0), playback_ok: Some(true), ..Default::default() };
+        // The same mic again (its stream was only reset): keep the results.
+        m.after_reopen("Headset".into(), true, 1.0);
+        assert_eq!(m.playback_ok, Some(true));
+        // Nothing to move to: not a fault, the results stay.
+        m.after_reopen("Headset".into(), false, 2.0);
+        assert!(m.disconnected && m.report().status == Status::Pass);
+        // Another mic took over: start its test afresh.
+        m.device_name = "Built-in".into();
+        m.after_reopen("Headset".into(), true, 3.0);
+        assert!(!m.disconnected && m.max_db.is_none() && m.report().status == Status::InProgress);
     }
 
     #[test]

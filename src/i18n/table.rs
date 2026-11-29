@@ -637,6 +637,7 @@ const TOUCH: &[[&str; 4]] = &[
 const REFRESH: &[[&str; 4]] = &[
     ["Refresh rate & motion", "刷新率与动态", "Kadar segar semula & gerakan", "リフレッシュレートと動き"],
     ["Moving pictures: measure the real refresh rate, and look for smearing and stutter", "动态画面：测量实际刷新率，并检查拖影和卡顿", "Gambar bergerak: ukur kadar segar semula sebenar, dan cari calitan serta gagap", "動く映像: 実際のリフレッシュレートを測り、にじみやカクつきを確認"],
+    ["The microphone was disconnected. Plug one in, then press Start mic.", "麦克风已断开。请插入麦克风，然后按“打开麦克风”。", "Mikrofon telah diputuskan. Pasang satu, kemudian tekan Mula mikrofon.", "マイクの接続が切れました。マイクを接続して「マイク開始」を押してね。"],
     ["Watch the cats run~ do they leave blurry trails?", "看小猫们奔跑~ 有没有留下模糊的拖影？", "Tengok kucing berlari~ ada kesan kabur di belakangnya?", "猫たちが走るのを見てね~ ぼやけた残像は出てる？"],
     ["▶ Start", "▶ 开始", "▶ Mula", "▶ スタート"],
     ["■ Stop", "■ 停止", "■ Henti", "■ ストップ"],
