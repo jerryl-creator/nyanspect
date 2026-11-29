@@ -283,7 +283,9 @@ pub fn card_title(ui: &mut Ui, title: &str, jp: &str, cjk: bool) {
 
 // ---------- shape helpers ----------
 
-fn rounded_points(rect: Rect, r: f32) -> Vec<Pos2> {
+/// Points around a rounded rect, each with the direction pointing out of the shape there.
+fn rounded_points(rect: Rect, r: f32) -> Vec<(Pos2, Vec2)> {
+    const STEPS: usize = 8;
     let r = r.min(rect.width() / 2.0).min(rect.height() / 2.0);
     let corners = [
         (rect.right_bottom() + Vec2::new(-r, -r), 0.0),
@@ -291,11 +293,12 @@ fn rounded_points(rect: Rect, r: f32) -> Vec<Pos2> {
         (rect.left_top() + Vec2::new(r, r), PI),
         (rect.right_top() + Vec2::new(-r, r), PI * 1.5),
     ];
-    let mut pts = Vec::with_capacity(32);
+    let mut pts = Vec::with_capacity(4 * (STEPS + 1));
     for (c, start) in corners {
-        for i in 0..=6 {
-            let a = start + (i as f32 / 6.0) * PI / 2.0;
-            pts.push(c + Vec2::new(a.cos(), a.sin()) * r);
+        for i in 0..=STEPS {
+            let a = start + (i as f32 / STEPS as f32) * PI / 2.0;
+            let out = Vec2::new(a.cos(), a.sin());
+            pts.push((c + out * r, out));
         }
     }
     pts
@@ -303,20 +306,34 @@ fn rounded_points(rect: Rect, r: f32) -> Vec<Pos2> {
 
 /// Rounded rect filled with a gradient. `color_at` maps (0..1, 0..1) position to colour.
 pub fn gradient_rect(painter: &egui::Painter, rect: Rect, r: f32, color_at: impl Fn(f32, f32) -> Color32) -> egui::layers::ShapeIdx {
+    painter.add(Shape::mesh(gradient_mesh(rect, r, 1.0 / painter.ctx().pixels_per_point(), color_at)))
+}
+
+/// The fill, plus a rim one screen pixel wide (`pixel`, in points) that fades out. egui
+/// smooths the edges of its own shapes but not of a mesh, which showed stair steps.
+fn gradient_mesh(rect: Rect, r: f32, pixel: f32, color_at: impl Fn(f32, f32) -> Color32) -> Mesh {
     let pts = rounded_points(rect, r);
     let mut mesh = Mesh::default();
     let uv = |p: Pos2| ((p.x - rect.left()) / rect.width(), (p.y - rect.top()) / rect.height());
-    let (cx, cy) = uv(rect.center());
-    mesh.colored_vertex(rect.center(), color_at(cx, cy));
-    for p in &pts {
-        let (u, v) = uv(*p);
-        mesh.colored_vertex(*p, color_at(u, v));
+    let color = |p: Pos2| {
+        let (u, v) = uv(p);
+        color_at(u, v)
+    };
+    mesh.colored_vertex(rect.center(), color(rect.center()));
+    // Two vertices per edge point: just inside (solid) and just outside (clear).
+    for (p, out) in &pts {
+        mesh.colored_vertex(*p - *out * (pixel / 2.0), color(*p));
+        mesh.colored_vertex(*p + *out * (pixel / 2.0), Color32::TRANSPARENT);
     }
     let n = pts.len() as u32;
     for i in 0..n {
-        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+        let (inner, outer) = (1 + 2 * i, 2 + 2 * i);
+        let (next_inner, next_outer) = (1 + 2 * ((i + 1) % n), 2 + 2 * ((i + 1) % n));
+        mesh.add_triangle(0, inner, next_inner);
+        mesh.add_triangle(inner, outer, next_outer);
+        mesh.add_triangle(inner, next_outer, next_inner);
     }
-    painter.add(Shape::mesh(mesh))
+    mesh
 }
 
 pub fn vgradient(painter: &egui::Painter, rect: Rect, r: f32, top: Color32, bottom: Color32) {
@@ -370,6 +387,8 @@ pub fn star(painter: &egui::Painter, c: Pos2, size: f32, color: Color32) {
         mesh.add_triangle(0, 1 + i, 1 + (i + 1) % 8);
     }
     painter.add(Shape::mesh(mesh));
+    // A hairline round the edge: lines are smoothed, meshes aren't.
+    painter.add(Shape::closed_line(pts, Stroke::new(1.0 / painter.ctx().pixels_per_point(), color.gamma_multiply(0.6))));
 }
 
 // ---------- widgets ----------

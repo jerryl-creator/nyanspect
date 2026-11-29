@@ -188,6 +188,7 @@ impl Sfx {
             // drop shadow
             let shadow: Vec<Pos2> = pts.iter().map(|p| *p + Vec2::new(4.0, 5.0)).collect();
             fan(&painter, c + Vec2::new(4.0, 5.0), &shadow, alpha(Color32::BLACK, 0.55 * fade));
+            painter.add(Shape::closed_line(shadow, Stroke::new(1.0, alpha(Color32::BLACK, 0.3 * fade))));
             fan(&painter, c, &pts, alpha(Color32::WHITE, fade));
             painter.add(Shape::closed_line(pts, Stroke::new(2.5, alpha(INK, fade))));
 
