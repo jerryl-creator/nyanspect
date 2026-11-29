@@ -305,8 +305,8 @@ impl SpeakerTest {
             });
 
             // Speaker orbs
-            let orb = 92.0;
-            let spacing = 26.0;
+            // Many channels (5.1, 7.1) shrink to fit a narrow window.
+            let (orb, spacing) = orb_size(ui.available_width(), n);
             let row_w = n as f32 * orb + (n.saturating_sub(1)) as f32 * spacing;
             let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), orb + 82.0), Sense::hover());
             let start_x = area.center().x - row_w / 2.0;
@@ -407,6 +407,13 @@ impl SpeakerTest {
             });
         });
     }
+}
+
+/// Speaker circle diameter and gap so `n` of them fit in `width`.
+fn orb_size(width: f32, n: usize) -> (f32, f32) {
+    let unit = (width / n.max(1) as f32).min(118.0);
+    let orb = (unit - 10.0).min(92.0);
+    (orb, unit - orb)
 }
 
 fn draw_orb(p: &egui::Painter, c: Pos2, r: f32, on: f32, hover: f32, t: f32, name: &str) {

@@ -402,6 +402,13 @@ impl GamepadTest {
                 }
             }
         }
+        // The pad was unplugged: stop measuring it, and move on to another one if there is one.
+        if self.active.is_some_and(|id| g.connected_gamepad(id).is_none()) {
+            self.active = None;
+            self.measuring = None;
+            self.trail = Default::default();
+            ctx.request_repaint();
+        }
         if self.active.is_none() {
             if let Some((id, pad)) = g.gamepads().next() {
                 self.active = Some(id);

@@ -105,6 +105,8 @@ pub struct PixelTest {
     cycle_secs: f32,
     flash: bool,
     last_switch: Instant,
+    /// When the wheel or touchpad last scrolled: one swipe moves one screen.
+    last_scroll: Option<Instant>,
     show_hint_until: Instant,
     pub marks: Vec<Mark>,
     /// Screen size in real pixels during the last fullscreen test.
@@ -124,6 +126,7 @@ impl Default for PixelTest {
             cycle_secs: 3.0,
             flash: false,
             last_switch: Instant::now(),
+            last_scroll: None,
             show_hint_until: Instant::now(),
             marks: vec![],
             screen_px: None,
@@ -307,6 +310,7 @@ impl PixelTest {
     pub fn clear_results(&mut self) {
         self.marks.clear();
         self.done_modes.clear();
+        self.screen_px = None;
         self.refresh.reset();
     }
 
@@ -352,6 +356,14 @@ impl PixelTest {
         Section { title: "Display", jp: "ディスプレイ", status, lines }
     }
 
+    /// The quick check asks for the fullscreen test, so leave the refresh rate tab.
+    pub fn show_fullscreen_tests(&mut self) {
+        if self.mode == Mode::Refresh {
+            self.mode = Mode::DeadPixels;
+            self.index = 0;
+        }
+    }
+
     /// Dev: NYANSPECT_REFRESH opens the refresh rate tab and starts it.
     pub fn apply_demo(&mut self) {
         if std::env::var("NYANSPECT_REFRESH").is_ok() {
@@ -386,8 +398,13 @@ impl PixelTest {
                     .sum::<f32>(),
             )
         });
-        let next = next || scroll < 0.0;
-        let prev = prev || scroll > 0.0;
+        // A touchpad swipe arrives as a stream of scroll events: only its start counts.
+        let new_scroll = scroll != 0.0 && self.last_scroll.is_none_or(|at| at.elapsed() > Duration::from_millis(250));
+        if scroll != 0.0 {
+            self.last_scroll = Some(Instant::now());
+        }
+        let next = next || (new_scroll && scroll < 0.0);
+        let prev = prev || (new_scroll && scroll > 0.0);
 
         if exit {
             self.running = false;

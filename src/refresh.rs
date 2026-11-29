@@ -81,8 +81,11 @@ pub struct RefreshTest {
     since: Option<f64>,
     /// Recent frame intervals (for the live reading).
     recent: VecDeque<f64>,
-    /// Every interval of this run (for late frames over the whole run).
-    all: Vec<f64>,
+    /// The screen's refresh interval that frames are judged against.
+    base: Option<f64>,
+    /// Frames counted in this run, and how many of them came late.
+    frames: usize,
+    late: usize,
     /// The best reading so far, kept after stopping.
     pub result: Option<Reading>,
 }
@@ -97,7 +100,9 @@ impl RefreshTest {
         self.last = None;
         self.since = None;
         self.recent.clear();
-        self.all.clear();
+        self.base = None;
+        self.frames = 0;
+        self.late = 0;
     }
 
     /// Count this frame.
@@ -113,10 +118,7 @@ impl RefreshTest {
                 if self.recent.len() > WINDOW {
                     self.recent.pop_front();
                 }
-                self.all.push(dt);
-                if self.all.len() > 20_000 {
-                    self.all.drain(..10_000);
-                }
+                self.count(dt);
             }
         }
         self.last = Some(now);
@@ -124,12 +126,40 @@ impl RefreshTest {
         // The rate from the recent window; late frames from the whole run.
         let recent: Vec<f64> = self.recent.iter().copied().collect();
         if let Some(mut r) = Reading::from_intervals(&recent) {
-            if let Some(all) = Reading::from_intervals(&self.all) {
-                r.late = all.late;
-                r.late_frames = all.late_frames;
-                r.frames = all.frames;
+            if self.frames > 0 {
+                r.late = self.late as f32 / self.frames as f32;
+                r.late_frames = self.late;
+                r.frames = self.frames;
             }
             self.result = Some(r);
+        }
+    }
+
+    /// Add one interval to the run's late-frame count.
+    fn count(&mut self, dt: f64) {
+        if self.recent.len() < 30 {
+            if self.base.is_some() {
+                self.frames += 1;
+                self.late += self.base.is_some_and(|b| dt > b * 1.6) as usize;
+            }
+            return;
+        }
+        let mut sorted: Vec<f64> = self.recent.iter().copied().collect();
+        sorted.sort_by(f64::total_cmp);
+        let median = sorted[sorted.len() / 2];
+        // A different screen (the window was moved, or the rate changed) starts the count again.
+        // Exactly 2×, 3×… slower is stutter on the same screen, not a new rate.
+        let changed = self.base.is_none_or(|b| {
+            let ratio = median / b;
+            ratio < 0.85 || (ratio > 1.15 && (ratio - ratio.round()).abs() > 0.08)
+        });
+        if changed {
+            self.base = Some(median);
+            self.frames = sorted.len();
+            self.late = sorted.iter().filter(|d| **d > median * 1.6).count();
+        } else {
+            self.frames += 1;
+            self.late += self.base.is_some_and(|b| dt > b * 1.6) as usize;
         }
     }
 
@@ -221,7 +251,7 @@ impl RefreshTest {
             }
             p.text(lane.left_bottom() + Vec2::new(12.0, -8.0), Align2::LEFT_BOTTOM, format!("{speed:.0} px/s"), theme::bold(11.5), alpha(theme::LIGHT, 0.45));
             let travel = lane.width() + 60.0;
-            let pos = if self.running { ((time as f32 * speed / ppp) % travel) - 30.0 } else { lane.width() * 0.35 };
+            let pos = if self.running { ((time * f64::from(speed / ppp)) % f64::from(travel)) as f32 - 30.0 } else { lane.width() * 0.35 };
             let center = Pos2::new(lane.left() + pos, lane.center().y + 2.0);
             let clipped = p.with_clip_rect(lane.intersect(p.clip_rect()));
             cat(&clipped, center, 15.0);
@@ -287,6 +317,37 @@ mod tests {
     #[test]
     fn unsynced_frames_are_not_a_refresh_rate() {
         assert!(Reading::from_intervals(&steady(2000.0, 100)).unwrap().vsync_off());
+    }
+
+    #[test]
+    fn moving_to_another_screen_is_not_stutter() {
+        let mut t = RefreshTest::default();
+        t.start();
+        let mut now = 0.0;
+        for hz in [144.0, 60.0] {
+            for _ in 0..1000 {
+                now += 1.0 / hz;
+                t.tick(now);
+            }
+        }
+        let r = t.result.unwrap();
+        assert_eq!(r.nominal, Some(60.0));
+        assert!(r.smooth(), "late {} of {}", r.late_frames, r.frames);
+    }
+
+    #[test]
+    fn a_stretch_at_half_speed_is_stutter() {
+        let mut t = RefreshTest::default();
+        t.start();
+        let mut now = 0.0;
+        for (hz, n) in [(60.0, 300), (30.0, 300), (60.0, 300)] {
+            for _ in 0..n {
+                now += 1.0 / hz;
+                t.tick(now);
+            }
+        }
+        let r = t.result.unwrap();
+        assert!(!r.smooth() && r.late_frames == 300, "late {}", r.late_frames);
     }
 
     #[test]

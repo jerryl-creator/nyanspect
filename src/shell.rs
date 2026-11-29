@@ -111,6 +111,7 @@ impl App {
     pub(crate) fn start_quick_check(&mut self) {
         self.quick = Some(crate::quick::QuickCheck::new());
         self.report.quick_done = None;
+        self.pixels.show_fullscreen_tests();
         self.tab = Tab::System;
     }
 

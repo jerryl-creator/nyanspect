@@ -4,6 +4,7 @@ use crate::i18n::t;
 use crate::theme::{self, alpha, Mascot};
 use eframe::egui::{self, Color32, Vec2};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
@@ -102,6 +103,8 @@ fn save_dir() -> PathBuf {
 pub struct ReportTab {
     /// Feedback after copy/save, and when it happened.
     message: Option<(String, f64)>,
+    /// The outcome of an image save, which finishes a moment after the click.
+    image_result: Arc<Mutex<Option<String>>>,
     /// Set when a quick check finishes: the steps that were skipped (English names).
     pub quick_done: Option<Vec<&'static str>>,
 }
@@ -109,6 +112,9 @@ pub struct ReportTab {
 impl ReportTab {
     pub fn ui(&mut self, ui: &mut egui::Ui, mascot: &mut Mascot, cjk: bool, header: &Header, sections: &[Section]) {
         let now = ui.input(|i| i.time);
+        if let Some(text) = self.image_result.lock().ok().and_then(|mut r| r.take()) {
+            self.message = Some((text, now));
+        }
         let count = |st: Status| sections.iter().filter(|s| s.status == st).count();
         let (pass, issue, tested) = (count(Status::Pass), count(Status::Issue), sections.len() - count(Status::NotTested));
         if tested == 0 {
@@ -126,15 +132,21 @@ impl ReportTab {
                     if theme::fancy_button(ui, t("Save as image"), b, theme::SILVER, theme::STEEL, true).clicked() {
                         let path = save_dir().join(format!("nyanspect-report-{}.png", stamp()));
                         let shown = path.display().to_string();
+                        let result = self.image_result.clone();
+                        let ctx = ui.ctx().clone();
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
                             let [w, h] = img.size;
-                            if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, img.as_raw().to_vec()) {
-                                if let Err(e) = buf.save(&path) {
-                                    eprintln!("could not save report image: {e}");
-                                }
+                            let saved = image::RgbaImage::from_raw(w as u32, h as u32, img.as_raw().to_vec())
+                                .ok_or_else(|| "screenshot".to_string())
+                                .and_then(|buf| buf.save(&path).map_err(|e| e.to_string()));
+                            if let Ok(mut r) = result.lock() {
+                                *r = Some(match saved {
+                                    Ok(()) => tr!("Saved image to {0}", shown),
+                                    Err(e) => tr!("Couldn't save: {0}", e),
+                                });
                             }
+                            ctx.request_repaint();
                         })));
-                        self.message = Some((tr!("Saved image to {0}", shown), now));
                     }
                     ui.add_space(6.0);
                     if theme::fancy_button(ui, t("Save as text"), b, theme::LIGHT, theme::SILVER, true).clicked() {

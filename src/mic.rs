@@ -41,6 +41,8 @@ pub struct MicTest {
     played_back: bool,
     /// Has any non-zero sample arrived since starting? Pure digital silence means muted/blocked.
     signal_seen: bool,
+    /// Listened for a while and heard nothing at all. (A quick start and stop doesn't count.)
+    silent: bool,
 }
 
 impl Default for MicTest {
@@ -57,6 +59,7 @@ impl Default for MicTest {
             playback_ok: None,
             played_back: false,
             signal_seen: false,
+            silent: false,
         }
     }
 }
@@ -76,13 +79,17 @@ impl MicTest {
         self.max_db = None;
         self.playback_ok = None;
         self.signal_seen = false;
+        self.silent = false;
+        self.played_back = false;
+        self.peak_hold = 0.0;
+        self.device_name.clear();
         self.error = None;
     }
 
     pub fn report(&self) -> crate::report::Section {
         use crate::report::{Section, Status};
         let started = !self.device_name.is_empty() || self.error.is_some();
-        let silent = started && !self.signal_seen;
+        let silent = self.silent;
         let status = if self.error.is_some() || self.playback_ok == Some(false) || silent {
             Status::Issue
         } else if !started {
@@ -116,6 +123,7 @@ impl MicTest {
         self.stream = None;
         if let Ok(mut s) = self.shared.lock() {
             s.recording = None;
+            s.finished = None;
         }
     }
 
@@ -131,6 +139,12 @@ impl MicTest {
         let channels = stream_config.channels.max(1) as usize;
         self.rate = stream_config.sample_rate;
         let target = (self.rate as f32 * RECORD_SECS) as usize;
+        // Levels left from the last time must not count as a signal now.
+        if let Ok(mut s) = self.shared.lock() {
+            s.history.clear();
+            s.rms = 0.0;
+        }
+        self.peak_hold = 0.0;
         let shared = self.shared.clone();
         let err_fn = |e| eprintln!("microphone error: {e}");
 
@@ -205,6 +219,11 @@ impl MicTest {
             if latest > 0.0 {
                 let db = to_db(latest);
                 self.max_db = Some(self.max_db.map_or(db, |m| m.max(db)));
+            }
+            if self.signal_seen {
+                self.silent = false;
+            } else if now - self.started_at > 2.0 {
+                self.silent = true;
             }
         }
 
@@ -325,7 +344,19 @@ impl MicTest {
 
 #[cfg(test)]
 mod tests {
-    use super::to_db;
+    use super::{to_db, MicTest};
+    use crate::report::Status;
+
+    #[test]
+    fn clearing_results_leaves_the_mic_untested() {
+        let mut m = MicTest { device_name: "Mic".into(), silent: true, ..Default::default() };
+        assert_eq!(m.report().status, Status::Issue);
+        m.clear_results();
+        assert_eq!(m.report().status, Status::NotTested);
+        // Started and stopped straight away: not a verdict yet.
+        m.device_name = "Mic".into();
+        assert_eq!(m.report().status, Status::InProgress);
+    }
 
     #[test]
     fn db_scale() {
