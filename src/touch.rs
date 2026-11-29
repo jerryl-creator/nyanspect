@@ -250,7 +250,7 @@ impl TouchTest {
                         self.max_fingers = 0;
                     }
                     ui.add_space(6.0);
-                    if theme::fancy_button(ui, t("⛶ Fullscreen touch test"), Vec2::new(220.0, 32.0), theme::ACCENT, theme::SILVER, true).clicked() {
+                    if theme::fancy_button(ui, t("▶ Fullscreen touch test"), Vec2::new(220.0, 32.0), theme::ACCENT, theme::SILVER, true).clicked() {
                         self.fullscreen = true;
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
                     }

@@ -605,7 +605,7 @@ const TOUCH: &[[&str; 4]] = &[
     ["The whole screen responds to touch! ＼(^o^)／", "整个屏幕都能响应触摸！＼(^o^)／", "Seluruh skrin bertindak balas kepada sentuhan! ＼(^o^)／", "画面全体がタッチに反応するよ！＼(^o^)／"],
     ["Your touchpad works nicely~ (≧▽≦)", "你的触控板很好用~ (≧▽≦)", "Pad sentuh anda berfungsi dengan baik~ (≧▽≦)", "タッチパッドばっちり~ (≧▽≦)"],
     ["Touch the screen, or try the touchpad gestures~", "摸摸屏幕，或者试试触控板手势~", "Sentuh skrin, atau cuba gerak isyarat pad sentuh~", "画面にタッチするか、タッチパッドのジェスチャーを試してね~"],
-    ["⛶ Fullscreen touch test", "⛶ 全屏触控测试", "⛶ Ujian sentuh skrin penuh", "⛶ 全画面タッチテスト"],
+    ["▶ Fullscreen touch test", "▶ 全屏触控测试", "▶ Ujian sentuh skrin penuh", "▶ 全画面タッチテスト"],
     ["No touchscreen found on this computer", "这台电脑没有找到触摸屏", "Tiada skrin sentuh ditemui pada komputer ini", "このコンピューターにタッチスクリーンは見つかりません"],
     ["No touchpad found on this computer", "这台电脑没有找到触控板", "Tiada pad sentuh ditemui pada komputer ini", "このコンピューターにタッチパッドは見つかりません"],
     ["Touchscreen ({0} touch points)", "触摸屏（{0} 个触控点）", "Skrin sentuh ({0} titik sentuh)", "タッチスクリーン（{0} 点タッチ）"],

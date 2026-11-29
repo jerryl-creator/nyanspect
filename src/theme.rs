@@ -93,6 +93,11 @@ fn cjk_font_paths() -> [Vec<(String, u32)>; 4] {
     [ja, ja_bold, zh, zh_bold]
 }
 
+fn windows_symbol_paths() -> [(String, u32); 1] {
+    let win = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    [(format!("{win}\\Fonts\\seguisym.ttf"), 0)]
+}
+
 /// Set up fonts for a language: the matching CJK font first (so Chinese text gets Chinese
 /// glyph shapes and Japanese gets Japanese ones), the other one as a fallback.
 /// Returns true if any CJK font was found.
@@ -135,10 +140,21 @@ pub fn apply_fonts(ctx: &egui::Context, lang: crate::i18n::Lang) -> bool {
     }
     // Built-in Hack font as the last fallback: it has arrows (← ↑ → ↓ ⇄) that some systems lack.
     prop.push("Hack".into());
+    // Windows' CJK fonts lack many symbols and emoji, which then showed as empty boxes.
+    // Segoe UI Symbol (part of Windows) catches those.
+    let symbols = cfg!(windows).then(|| first_font(&windows_symbol_paths())).flatten();
+    let mut shared = vec!["Hack".to_string()];
+    if let Some((bytes, index)) = symbols {
+        let mut data = egui::FontData::from_static(bytes);
+        data.index = index;
+        fonts.font_data.insert("symbols".into(), data.into());
+        fonts.families.get_mut(&FontFamily::Proportional).unwrap().push("symbols".into());
+        shared.push("symbols".into());
+    }
     // The bold family gets its own copies of the shared fallback fonts, because a font's
     // baseline correction depends on which font leads the family.
     let mut bold_family = bold_names;
-    for name in defaults.iter().chain(std::iter::once(&"Hack".to_string())) {
+    for name in defaults.iter().chain(&shared) {
         if let Some(data) = fonts.font_data.get(name).cloned() {
             let copy = format!("bold:{name}");
             fonts.font_data.insert(copy.clone(), data);
