@@ -902,12 +902,18 @@ impl Mascot {
         self.apply_next(self.now);
         let t = self.now;
         // Bubble sizes itself to the message and shrinks (or hides) when space is tight.
-        let font = FontId::proportional(13.0);
+        let mut font = FontId::proportional(13.0);
         let full_w = ui.painter().layout_no_wrap(self.msg.clone(), font.clone(), Color32::WHITE).size().x;
-        let avail = ui.available_width();
+        // Leave room for the theme button that follows, or it lands on the page title.
+        let avail = ui.available_width() - 50.0;
         let bubble_w = (full_w + 28.0).min(avail - 76.0).min(440.0);
         let wrap = bubble_w - 28.0;
-        let full_h = ui.painter().layout(self.msg.clone(), font.clone(), Color32::WHITE, wrap).size().y;
+        let mut full_h = ui.painter().layout(self.msg.clone(), font.clone(), Color32::WHITE, wrap).size().y;
+        // More than two lines wouldn't fit the bubble's height: use smaller text.
+        if full_h > 44.0 {
+            font = FontId::proportional(11.0);
+            full_h = ui.painter().layout(self.msg.clone(), font.clone(), Color32::WHITE, wrap).size().y;
+        }
         let show_bubble = bubble_w > 120.0;
         let w = if show_bubble { bubble_w + 76.0 } else { 70.0 };
         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 64.0), Sense::hover());
@@ -918,7 +924,7 @@ impl Mascot {
             let chars = ((t - self.msg_since) * 45.0) as usize;
             let shown: String = self.msg.chars().take(chars).collect();
             let pop = ((t - self.msg_since) / 0.18).clamp(0.0, 1.0);
-            let bh = (full_h + 16.0).clamp(36.0, 60.0);
+            let bh = (full_h + 12.0).clamp(36.0, 64.0);
             let bubble = Rect::from_min_size(Pos2::new(rect.min.x, rect.center().y - bh / 2.0), Vec2::new(bubble_w, bh));
             let bubble = Rect::from_center_size(bubble.center(), bubble.size() * (0.9 + 0.1 * pop));
             p.rect(bubble.expand(2.0), 18.0, Color32::WHITE, Stroke::NONE, StrokeKind::Inside);
