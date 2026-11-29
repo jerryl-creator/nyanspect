@@ -3,8 +3,33 @@ use crate::i18n::{t, tc};
 use crate::theme::{self, alpha, lerp_color, Mascot};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use std::collections::HashMap;
 use std::f32::consts::TAU;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
+/// How often to try again while there's no working output, in seconds.
+const RETRY_SECS: f64 = 1.5;
+
+/// The "Heard it?" answers of outputs used before, by device name and channel count, so
+/// going back to the speakers after trying headphones doesn't lose them.
+#[derive(Default)]
+struct Answers(HashMap<(String, usize), (Vec<Option<bool>>, Vec<bool>)>);
+
+impl Answers {
+    fn save(&mut self, device: &str, heard: &[Option<bool>], played: &[bool]) {
+        if heard.iter().any(|h| h.is_some()) || played.contains(&true) {
+            self.0.insert((device.to_string(), heard.len()), (heard.to_vec(), played.to_vec()));
+        }
+    }
+
+    fn restore(&self, device: &str, heard: &mut Vec<Option<bool>>, played: &mut Vec<bool>) {
+        if let Some((h, p)) = self.0.get(&(device.to_string(), heard.len())) {
+            heard.clone_from(h);
+            played.clone_from(p);
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Wave {
@@ -53,6 +78,11 @@ pub struct SpeakerTest {
     played: Vec<bool>,
     shared: Arc<Mutex<Shared>>,
     _stream: Option<cpal::Stream>,
+    /// Set by the stream when its device goes away (unplugged, or the default changed).
+    lost: Arc<AtomicBool>,
+    retry_at: f64,
+    answers: Answers,
+    dev_lost: bool,
     channels: usize,
     sample_rate: u32,
     device_name: String,
@@ -89,7 +119,7 @@ impl SpeakerTest {
             clip: Vec::new(),
             clip_pos: 0,
         }));
-        let mut me = Self { heard: vec![], played: vec![], shared, _stream: None, channels: 0, sample_rate: 0, device_name: String::new(), error: None };
+        let mut me = Self { heard: vec![], played: vec![], shared, _stream: None, lost: Default::default(), retry_at: 0.0, answers: Default::default(), dev_lost: false, channels: 0, sample_rate: 0, device_name: String::new(), error: None };
         if let Err(e) = me.open() {
             me.error = Some(e);
         }
@@ -118,7 +148,14 @@ impl SpeakerTest {
         let shared = self.shared.clone();
         let channels = self.channels;
         let sr = self.sample_rate as f32;
-        let err_fn = |e| eprintln!("audio stream error: {e}");
+        let lost = Arc::new(AtomicBool::new(false));
+        self.lost = lost.clone();
+        let err_fn = move |e: cpal::Error| {
+            eprintln!("audio stream error: {e}");
+            if matches!(e.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated) {
+                lost.store(true, Ordering::Relaxed);
+            }
+        };
 
         macro_rules! build {
             ($t:ty) => {
@@ -163,6 +200,36 @@ impl SpeakerTest {
         stream.play().map_err(|e| e.to_string())?;
         self._stream = Some(stream);
         Ok(())
+    }
+
+    /// Move to the current output when the old one went away, or appeared only now.
+    /// Called every frame. (Without this, Windows stayed silent after headphones were
+    /// plugged in or out until the app was restarted.)
+    pub fn follow_device(&mut self, now: f64) {
+        // Dev check: NYANSPECT_AUDIO_LOST pretends the device went away after a second.
+        if !self.dev_lost && now > 1.0 && std::env::var("NYANSPECT_AUDIO_LOST").is_ok() {
+            self.dev_lost = true;
+            self.lost.store(true, Ordering::Relaxed);
+        }
+        let lost = self.lost.load(Ordering::Relaxed);
+        if !(lost || self._stream.is_none()) || now < self.retry_at {
+            return;
+        }
+        self.retry_at = now + RETRY_SECS;
+        self.lost.store(false, Ordering::Relaxed);
+        self.answers.save(&self.device_name, &self.heard, &self.played);
+        self._stream = None;
+        // Never carry a test tone over to another device: it might be headphones on someone's ears.
+        if let Ok(mut s) = self.shared.lock() {
+            s.mode = Mode::Off;
+            s.voices.clear();
+            s.clip.clear();
+            s.clip_pos = 0;
+        }
+        self.error = self.open().err();
+        if self.error.is_none() {
+            self.answers.restore(&self.device_name, &mut self.heard, &mut self.played);
+        }
     }
 
     pub fn load_settings(&mut self, s: &crate::settings::Settings) {
@@ -217,6 +284,7 @@ impl SpeakerTest {
     /// Forget which speakers were heard.
     pub fn clear_results(&mut self) {
         self.stop();
+        self.answers = Default::default();
         self.heard = vec![None; self.channels];
         self.played = vec![false; self.channels];
     }
@@ -546,6 +614,22 @@ fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn answers_come_back_with_their_device() {
+        let mut a = super::Answers::default();
+        a.save("Speakers", &[Some(true), Some(false)], &[true, true]);
+        a.save("Headphones", &[None, None], &[false, false]); // nothing answered: not kept
+        let (mut heard, mut played) = (vec![None; 2], vec![false; 2]);
+        a.restore("Headphones", &mut heard, &mut played);
+        assert_eq!(heard, [None, None]);
+        a.restore("Speakers", &mut heard, &mut played);
+        assert_eq!((heard, played), (vec![Some(true), Some(false)], vec![true, true]));
+        // The same name with another channel count is a different output.
+        let (mut heard, mut played) = (vec![None; 6], vec![false; 6]);
+        a.restore("Speakers", &mut heard, &mut played);
+        assert!(heard.iter().all(|h| h.is_none()));
+    }
+
     use super::resample;
 
     #[test]

@@ -354,6 +354,7 @@ impl eframe::App for App {
         egui::Panel::top("top").show_separator_line(false).show(ui, |ui| self.top_bar(ui));
         self.gamepad.poll(ctx);
 
+        self.speakers.follow_device(ctx.input(|i| i.time));
         if self.tab != Tab::Audio {
             self.speakers.stop();
             // Privacy: the microphone is only ever open while the Audio tab is showing.
