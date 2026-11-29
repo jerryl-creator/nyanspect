@@ -38,6 +38,22 @@ pub struct Sample {
     /// Charge, 0..1.
     level: f32,
     watts: Option<f32>,
+    volts: Option<f32>,
+    temp: Option<f32>,
+}
+
+/// The finer points of a stretch.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Details {
+    pub readings: usize,
+    /// Lowest and highest power, in watts.
+    pub power: Option<(f32, f32)>,
+    /// Voltage at the start and at the end.
+    pub volts: Option<(f32, f32)>,
+    /// Hottest reading, in °C.
+    pub hottest: Option<f32>,
+    /// Energy that went out of (or into) the battery, in Wh.
+    pub wh: Option<f32>,
 }
 
 /// What a stretch on battery showed.
@@ -49,6 +65,9 @@ pub struct Drain {
     pub watts: Option<f32>,
     /// How long a full charge would last at this rate, in minutes.
     pub full_minutes: Option<f32>,
+    /// The same for the battery when it was new.
+    pub new_minutes: Option<f32>,
+    pub details: Details,
 }
 
 /// What a stretch on the charger showed.
@@ -58,6 +77,9 @@ pub struct Charging {
     pub from: f32,
     pub to: f32,
     pub watts: Option<f32>,
+    /// The system's own estimate of the time until full, in minutes.
+    pub until_full: Option<u32>,
+    pub details: Details,
 }
 
 #[derive(Default)]
@@ -66,6 +88,8 @@ pub struct BatteryTest {
     mode: Option<Mode>,
     samples: Vec<Sample>,
     full_wh: f32,
+    design_wh: f32,
+    until_full: Option<u32>,
     pub drain: Option<Drain>,
     pub charging: Option<Charging>,
     /// The biggest sudden drop seen: (before, after).
@@ -103,6 +127,8 @@ impl BatteryTest {
             return;
         }
         let Some((mode, level, watts, full)) = combine(batteries) else { return };
+        let volts = batteries.iter().find_map(|b| b.voltage);
+        let temp = batteries.iter().filter_map(|b| b.temperature_c).reduce(f32::max);
         let slept = self.samples.last().is_some_and(|s| now - s.at > GAP_SECS);
         // Plugging in or out starts a new stretch; earlier results stay.
         if self.mode != Some(mode) || slept {
@@ -110,6 +136,8 @@ impl BatteryTest {
             self.mode = Some(mode);
         }
         self.full_wh = full;
+        self.design_wh = batteries.iter().map(|b| b.design_wh).sum();
+        self.until_full = batteries.iter().filter_map(|b| b.minutes_left).max();
         if mode == Mode::Idle {
             return;
         }
@@ -122,7 +150,7 @@ impl BatteryTest {
                 self.jump = Some((prev.level, level));
             }
         }
-        self.samples.push(Sample { at: now, level, watts });
+        self.samples.push(Sample { at: now, level, watts, volts, temp });
         if self.samples.len() > KEEP {
             self.samples.remove(0);
         }
@@ -138,6 +166,18 @@ impl BatteryTest {
         let settled: Vec<f32> = self.samples.iter().filter(|s| s.at - first.at >= SETTLE_SECS).filter_map(|s| s.watts).collect();
         let watts = (!settled.is_empty()).then(|| settled.iter().sum::<f32>() / settled.len() as f32);
         let (from, to) = (first.level, last.level);
+        let range = settled.iter().copied().fold(None, |r: Option<(f32, f32)>, w| Some(r.map_or((w, w), |(l, h)| (l.min(w), h.max(w)))));
+        let changed = (from - to).abs();
+        let details = Details {
+            readings: self.samples.len(),
+            power: range,
+            volts: first.volts.zip(last.volts),
+            hottest: self.samples.iter().filter_map(|s| s.temp).reduce(f32::max),
+            wh: match watts {
+                Some(w) => Some(w * (secs / 3600.0) as f32),
+                None => (changed >= 0.01 && self.full_wh > 0.0).then(|| changed * self.full_wh),
+            },
+        };
         match self.mode {
             Some(Mode::Drain) => {
                 // Power gives a precise figure quickly; the percentage alone needs a real drop.
@@ -145,9 +185,11 @@ impl BatteryTest {
                     Some(w) if w > 0.3 && self.full_wh > 0.0 => Some(self.full_wh / w * 60.0),
                     _ => (from - to >= 0.02).then(|| (secs / 60.0) as f32 / (from - to)),
                 };
-                self.drain = Some(Drain { secs, from, to, watts, full_minutes });
+                let worn = self.design_wh > self.full_wh && self.full_wh > 0.0;
+                let new_minutes = full_minutes.filter(|_| worn).map(|m| m * self.design_wh / self.full_wh);
+                self.drain = Some(Drain { secs, from, to, watts, full_minutes, new_minutes, details });
             }
-            Some(Mode::Charge) => self.charging = Some(Charging { secs, from, to, watts }),
+            Some(Mode::Charge) => self.charging = Some(Charging { secs, from, to, watts, until_full: self.until_full, details }),
             _ => {}
         }
     }
@@ -162,6 +204,15 @@ impl BatteryTest {
             }
             if let Some(m) = d.full_minutes {
                 lines.push(tr!("A full charge would last about {0}", duration_text(m.round() as u32)));
+            }
+            if let Some(m) = d.new_minutes {
+                lines.push(tr!("When the battery was new it would have lasted about {0}", duration_text(m.round() as u32)));
+            }
+            if let Some((lo, hi)) = d.details.power {
+                lines.push(tr!("Power while testing: {0} to {1} W", format!("{lo:.1}"), format!("{hi:.1}")));
+            }
+            if let Some(c) = d.details.hottest {
+                lines.push(tr!("Hottest battery temperature: {0} °C", format!("{c:.0}")));
             }
         }
         if let Some((w, secs)) = self.charging.and_then(|c| c.watts.map(|w| (w, c.secs))) {
@@ -238,6 +289,17 @@ impl BatteryTest {
             } else if d.secs < GOOD_SECS {
                 theme::note(ui, t("Early estimate: run at least 5 minutes for a steadier figure."), 12.5);
             }
+            let mut left = Vec::new();
+            if let Some(m) = d.full_minutes {
+                left.push((t("Time left from here"), tr!("about {0}", duration_text((m * d.to).round() as u32))));
+            }
+            if let Some(m) = d.new_minutes {
+                left.push((t("When the battery was new"), tr!("about {0}", duration_text(m.round() as u32))));
+            }
+            if let Some(wh) = d.details.wh {
+                left.push((t("Energy used"), format!("{wh:.2} Wh")));
+            }
+            details_grid(ui, "drain", left, d.secs, d.details);
         }
         if let Some(c) = self.charging {
             ui.add_space(8.0);
@@ -248,6 +310,14 @@ impl BatteryTest {
                 stat(ui, t("Charged"), &format!("{}% → {}%", pct(c.from), pct(c.to)));
             });
             theme::note(ui, t("Charging slows down as the battery fills, so a low figure near full is normal."), 12.5);
+            let mut left = Vec::new();
+            if let Some(m) = c.until_full {
+                left.push((t("Full in"), tr!("about {0}", duration_text(m))));
+            }
+            if let Some(wh) = c.details.wh {
+                left.push((t("Energy added"), format!("{wh:.2} Wh")));
+            }
+            details_grid(ui, "charge", left, c.secs, c.details);
         }
         if let Some((a, b)) = self.jump {
             ui.add_space(6.0);
@@ -280,12 +350,41 @@ impl BatteryTest {
                 full_wh: 34.1,
                 power_w: Some(if charging { 28.0 - 4.0 * x + wobble * 0.5 } else { 9.4 + wobble }),
                 state: if charging { "Charging" } else { "On battery" },
+                voltage: Some(if charging { 11.9 + 0.3 * x } else { 11.8 - 0.25 * x }),
+                temperature_c: Some(30.0 + 4.0 * x),
+                minutes_left: Some(48),
                 ..crate::system::demo_battery()
             };
             self.feed(i as f64 * EVERY_SECS, &[battery]);
         }
         self.stop();
     }
+}
+
+/// The finer points under the headline figures, in two columns.
+fn details_grid(ui: &mut egui::Ui, id: &str, left: Vec<(&str, String)>, secs: f64, d: Details) {
+    let mut right = vec![(t("Test length"), tr!("{0} · {1} readings", span(secs), d.readings))];
+    if let Some((lo, hi)) = d.power {
+        right.push((t("Power range"), format!("{lo:.1} – {hi:.1} W")));
+    }
+    if let Some((a, b)) = d.volts {
+        right.push((t("Voltage"), format!("{a:.2} V → {b:.2} V")));
+    }
+    if let Some(c) = d.hottest {
+        right.push((t("Hottest"), format!("{c:.0} °C")));
+    }
+    ui.add_space(6.0);
+    ui.columns(2, |cols| {
+        for (i, rows) in [left, right].into_iter().enumerate() {
+            egui::Grid::new(("bat-test", id, i)).num_columns(2).spacing([16.0, 4.0]).show(&mut cols[i], |ui| {
+                for (k, v) in rows {
+                    ui.label(egui::RichText::new(k).size(13.0).color(theme::TEXT_DIM));
+                    ui.label(egui::RichText::new(v).size(13.0).color(Color32::WHITE));
+                    ui.end_row();
+                }
+            });
+        }
+    });
 }
 
 /// One headline figure with its label.
@@ -375,6 +474,11 @@ mod tests {
         assert_eq!(d.watts, Some(10.0));
         assert!((d.full_minutes.unwrap() - 240.0).abs() < 0.1, "40 Wh at 10 W is 4 hours");
         assert!(t.jump.is_none() && t.charging.is_none());
+        // demo battery: 50 Wh when new, 40 Wh now in this test.
+        assert!((d.new_minutes.unwrap() - 300.0).abs() < 0.1);
+        assert_eq!(d.details.power, Some((10.0, 10.0)));
+        assert_eq!(d.details.readings, 61);
+        assert!((d.details.wh.unwrap() - 10.0 * 300.0 / 3600.0).abs() < 0.001);
     }
 
     #[test]

@@ -659,6 +659,19 @@ const REFRESH: &[[&str; 4]] = &[
 ];
 
 const BATTERY: &[[&str; 4]] = &[
+    ["Time left from here", "从现在起还可使用", "Masa tinggal dari sekarang", "今の残量で使える時間"],
+    ["When the battery was new", "电池全新时", "Semasa bateri baharu", "新品だったら"],
+    ["about {0}", "约 {0}", "kira-kira {0}", "約 {0}"],
+    ["Energy used", "消耗电量", "Tenaga digunakan", "使った電力量"],
+    ["Energy added", "充入电量", "Tenaga ditambah", "充電した電力量"],
+    ["Full in", "预计充满", "Penuh dalam", "満充電まで"],
+    ["Test length", "测试时长", "Tempoh ujian", "テスト時間"],
+    ["{0} · {1} readings", "{0} · {1} 次读数", "{0} · {1} bacaan", "{0} · {1} 回測定"],
+    ["Power range", "功率范围", "Julat kuasa", "電力の範囲"],
+    ["Hottest", "最高温度", "Paling panas", "最高温度"],
+    ["When the battery was new it would have lasted about {0}", "电池全新时大约可使用 {0}", "Semasa bateri baharu, ia dijangka tahan kira-kira {0}", "新品のバッテリーなら約 {0} もったはずです"],
+    ["Power while testing: {0} to {1} W", "测试期间功率：{0} 至 {1} W", "Kuasa semasa ujian: {0} hingga {1} W", "テスト中の電力: {0}〜{1} W"],
+    ["Hottest battery temperature: {0} °C", "电池最高温度：{0} °C", "Suhu bateri tertinggi: {0} °C", "バッテリーの最高温度: {0} °C"],
     ["Battery test", "电池测试", "Ujian bateri", "バッテリーテスト"],
     ["Unplug the charger, press Start and leave it running for 5 to 10 minutes while using the computer as usual. Plug the charger in during the test to see how fast it charges.", "拔掉充电器，按“开始”，像平常一样使用电脑 5 到 10 分钟。测试中插上充电器，可以看到充电速度。", "Cabut pengecas, tekan Mula dan biarkan selama 5 hingga 10 minit sambil menggunakan komputer seperti biasa. Pasang pengecas semasa ujian untuk melihat kelajuan pengecasan.", "充電器を外して「スタート」を押し、いつも通り使いながら5〜10分待ってね。テスト中に充電器をつなぐと、充電の速さもわかります。"],
     ["● Testing on battery · {0}", "● 正在用电池测试 · {0}", "● Menguji dengan bateri · {0}", "● バッテリーでテスト中 · {0}"],
