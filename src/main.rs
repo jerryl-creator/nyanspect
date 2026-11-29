@@ -331,7 +331,12 @@ impl eframe::App for App {
         }
         let perf_t0 = std::time::Instant::now();
         self.refresh_statuses();
-        self.bg.paint(ctx);
+        if self.report.capturing() {
+            // A plain background, so the pieces of the report image join without seams.
+            ctx.layer_painter(egui::LayerId::background()).rect_filled(ctx.content_rect(), 0.0, theme::BG_TOP);
+        } else {
+            self.bg.paint(ctx);
+        }
         let perf_bg = perf_t0.elapsed();
 
         let compact = shell::is_compact(ctx);
@@ -400,7 +405,15 @@ impl eframe::App for App {
                 self.mouse.fit_height = ui.available_height();
                 // Each page keeps its own scroll position (one shared position opened
                 // pages already scrolled down after scrolling another page).
-                egui::ScrollArea::vertical().id_salt(("page", self.tab as u8)).auto_shrink([false; 2]).show(ui, |ui| match self.tab {
+                let mut page = egui::ScrollArea::vertical().id_salt(("page", self.tab as u8)).auto_shrink([false; 2]);
+                if self.tab != Tab::Report {
+                    self.report.cancel_capture();
+                } else if let Some(y) = self.report.capture_offset() {
+                    // Saving the report image: we do the scrolling, with nothing drawn over the page.
+                    page = page.vertical_scroll_offset(y).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+                    ui.spacing_mut().scroll.fade.strength = 0.0;
+                }
+                let shown = page.show(ui, |ui| match self.tab {
                     Tab::Home => self.home_page(ui),
                     Tab::Settings => self.settings_page(ui),
                     Tab::Keyboard => self.keyboard.ui(ui, &mut self.mascot, self.cjk),
@@ -434,6 +447,9 @@ impl eframe::App for App {
                         self.mic.ui(ui, &mut self.mascot, self.cjk, &self.speakers);
                     }
                 });
+                if self.tab == Tab::Report {
+                    self.report.capture_step(ctx, shown.inner_rect, shown.content_size.y, shown.state.clamped_offset().y);
+                }
             });
         for sound in self.keyboard.take_sounds() {
             self.speakers.play_sfx(sound);
