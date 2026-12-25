@@ -5,6 +5,7 @@ mod i18n;
 mod battery_test;
 mod camera;
 mod chatter;
+mod drives;
 mod gamepad;
 mod keyboard;
 mod layouts;
@@ -434,6 +435,10 @@ impl eframe::App for App {
                 // Each page keeps its own scroll position (one shared position opened
                 // pages already scrolled down after scrolling another page).
                 let mut page = egui::ScrollArea::vertical().id_salt(("page", self.tab as u8)).auto_shrink([false; 2]);
+                // Dev: NYANSPECT_SCROLL=400 shows a page scrolled down, for screenshots.
+                if let Some(y) = std::env::var("NYANSPECT_SCROLL").ok().and_then(|v| v.parse().ok()) {
+                    page = page.vertical_scroll_offset(y);
+                }
                 if self.tab != Tab::Report {
                     self.report.cancel_capture();
                 } else if let Some(y) = self.report.capture_offset() {

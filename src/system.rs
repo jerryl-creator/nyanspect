@@ -2,9 +2,10 @@
 //! battery is. Everything is read in a background thread, so the window never stalls.
 //!
 //! Model and serial number come from the firmware (SMBIOS/DMI): sysfs on Linux, the raw
-//! SMBIOS table on Windows. CPU, memory, drives and OS come from `sysinfo` (drives from
-//! sysfs on Linux, which names the physical disks). Batteries come from `starship-battery`.
+//! SMBIOS table on Windows. CPU, memory and OS come from `sysinfo`, drives and their health
+//! from drives.rs, batteries from `starship-battery`.
 
+use crate::drives::{self, Drive, Verdict};
 use crate::i18n::t;
 use crate::report::{Section, Status};
 use crate::theme::{self, alpha, Mascot};
@@ -26,14 +27,6 @@ pub enum Serial {
 }
 
 #[derive(Clone, Debug)]
-pub struct Drive {
-    pub name: String,
-    pub bytes: u64,
-    /// "NVMe SSD", "SSD", "HDD", "USB" or "".
-    pub kind: &'static str,
-}
-
-#[derive(Clone, Debug)]
 pub struct Info {
     pub model: Option<String>,
     pub serial: Serial,
@@ -43,7 +36,6 @@ pub struct Info {
     pub cores: Option<usize>,
     pub threads: usize,
     pub ram_bytes: u64,
-    pub drives: Vec<Drive>,
 }
 
 #[derive(Clone, Debug)]
@@ -200,6 +192,7 @@ fn driverless_gpus(_known: &[Gpu]) -> Vec<&'static str> {
 
 enum Msg {
     Info(Info),
+    Drives(Vec<Drive>),
     Batteries(Result<Vec<Battery>, String>),
     /// A battery test reading, with the wall-clock time it was taken.
     Sample(f64, Vec<Battery>),
@@ -213,6 +206,10 @@ pub struct SystemPage {
     /// When the battery was last asked for (it's re-read every few seconds on this page).
     battery_asked: f64,
     battery_pending: bool,
+    /// None until they've been read.
+    drives: Option<Vec<Drive>>,
+    drives_asked: f64,
+    drives_pending: bool,
     /// The page has been opened: until then it doesn't count as checked.
     viewed: bool,
     copied_at: Option<f64>,
@@ -230,11 +227,12 @@ impl SystemPage {
             .spawn(move || {
                 let _ = worker.send(Msg::Batteries(read_batteries()));
                 let _ = worker.send(Msg::Info(collect()));
+                let _ = worker.send(Msg::Drives(drives::read()));
             })
             .ok();
         let mut test = crate::battery_test::BatteryTest::default();
         test.apply_demo();
-        Self { info: None, batteries: None, tx, rx, battery_asked: 0.0, battery_pending: true, viewed: false, copied_at: None, test, sampler: None }
+        Self { info: None, batteries: None, tx, rx, battery_asked: 0.0, battery_pending: true, drives: None, drives_asked: 0.0, drives_pending: true, viewed: false, copied_at: None, test, sampler: None }
     }
 
     /// Pick up results from the background thread (called every frame, so the report has them
@@ -243,6 +241,10 @@ impl SystemPage {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Msg::Info(i) => self.info = Some(i),
+                Msg::Drives(d) => {
+                    self.drives = Some(d);
+                    self.drives_pending = false;
+                }
                 Msg::Batteries(b) => {
                     self.batteries = Some(b);
                     self.battery_pending = false;
@@ -297,6 +299,22 @@ impl SystemPage {
         });
     }
 
+    fn refresh_drives(&mut self, now: f64) {
+        if self.drives_pending {
+            return;
+        }
+        self.drives_pending = true;
+        self.drives_asked = now;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Drives(drives::read()));
+        });
+    }
+
+    fn drives(&self) -> &[Drive] {
+        self.drives.as_deref().unwrap_or_default()
+    }
+
     pub fn clear_results(&mut self) {
         self.viewed = false;
         self.test = Default::default();
@@ -343,9 +361,9 @@ impl SystemPage {
         let worn = self.batteries().iter().any(Battery::worn);
         let status = if !self.viewed {
             Status::NotTested
-        } else if self.info.is_none() {
+        } else if self.info.is_none() || self.drives.is_none() {
             Status::InProgress
-        } else if worn || self.test.jump.is_some() {
+        } else if worn || self.drives().iter().any(|d| d.verdict().bad()) || self.test.jump.is_some() {
             Status::Issue
         } else {
             Status::Pass
@@ -359,8 +377,12 @@ impl SystemPage {
             for (label, name) in gpu_rows(&gpu_list("")) {
                 lines.push(format!("{}: {name}", t(label)));
             }
-            for d in &i.drives {
-                lines.push(tr!("Drive: {0}", drive_text(d)));
+            for d in self.drives() {
+                lines.push(tr!("Drive: {0}", d.text()));
+                lines.extend(d.report_line());
+                if d.verdict() == Verdict::Failing {
+                    lines.push(t("This drive reports that it is failing: back up everything on it now.").into());
+                }
             }
             lines.push(tr!("Operating system: {0}", i.os));
             if let Some(b) = &i.bios {
@@ -404,12 +426,17 @@ impl SystemPage {
         if now - self.battery_asked > 10.0 {
             self.refresh_battery(now);
         }
+        if now - self.drives_asked > 30.0 {
+            self.refresh_drives(now);
+        }
         // Battery charge changes slowly: a repaint every couple of seconds keeps it current.
         ui.ctx().request_repaint_after(std::time::Duration::from_secs(2));
 
         let worn = self.batteries().iter().any(Battery::worn);
         if self.info.is_none() {
             mascot.say(t("Peeking inside this computer…"));
+        } else if self.drives().iter().any(|d| d.verdict() == Verdict::Failing) {
+            mascot.say(t("Back up your files, this drive is failing! (>_<)"));
         } else if worn {
             mascot.say(t("This battery is getting tired… (；ω；)"));
         } else {
@@ -467,15 +494,29 @@ impl SystemPage {
                     rows.push((t(label), name));
                 }
                 rows.push((t("Screen"), screen.map_or("?".into(), |s| format!("{:.0} × {:.0}", s.x, s.y))));
-                if info.drives.is_empty() {
-                    rows.push((t("Drives"), t("none found").into()));
-                }
-                for (i, d) in info.drives.iter().enumerate() {
-                    rows.push((if i == 0 { t("Drives") } else { "" }, drive_text(d)));
+                match self.drives.as_deref() {
+                    None => rows.push((t("Drives"), "…".into())),
+                    Some([]) => rows.push((t("Drives"), t("none found").into())),
+                    Some(list) => rows.extend(list.iter().enumerate().map(|(i, d)| (if i == 0 { t("Drives") } else { "" }, d.text()))),
                 }
                 grid(ui, "sys-specs", &rows);
             });
         });
+        if !self.drives().is_empty() {
+            ui.add_space(12.0);
+            theme::card().show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                theme::card_title(ui, "Drive health", "ドライブの状態", cjk);
+                for (i, d) in self.drives().iter().enumerate() {
+                    if i > 0 {
+                        ui.add_space(12.0);
+                    }
+                    drive_ui(ui, i, d);
+                }
+                ui.add_space(8.0);
+                theme::note(ui, t("Life left is the drive's own estimate from how much has been written to it. Hard drives don't wear that way: for them, bad sectors are the warning sign."), 12.5);
+            });
+        }
         ui.add_space(12.0);
 
         theme::card().show(ui, |ui| {
@@ -523,29 +564,87 @@ impl SystemPage {
     }
 }
 
-fn battery_ui(ui: &mut egui::Ui, b: &Battery) {
+/// A big figure with what it is and a verdict pill beside it.
+fn health_head(ui: &mut egui::Ui, big: &str, size: f32, label: &str, verdict: &str, bad: bool, known: bool) {
     ui.horizontal(|ui| {
-        let (verdict, col) = match b.health {
-            Some(h) if h >= GOOD_HEALTH => (t("Good"), Color32::WHITE),
-            Some(h) if h >= 0.6 => (t("Worn"), theme::GLINT),
-            Some(_) => (t("Replace soon"), theme::GLINT),
-            None => (t("Not reported"), theme::TEXT_DIM),
-        };
-        let big = b.health.map_or("?".to_string(), |h| format!("{}%", pct(h)));
-        ui.label(egui::RichText::new(big).font(theme::bold(40.0)).color(Color32::WHITE));
+        ui.label(egui::RichText::new(big).font(theme::bold(size)).color(Color32::WHITE));
         ui.vertical(|ui| {
             ui.add_space(6.0);
-            ui.label(egui::RichText::new(t("Battery health")).font(theme::bold(14.0)).color(theme::TEXT_DIM));
+            ui.label(egui::RichText::new(label).font(theme::bold(14.0)).color(theme::TEXT_DIM));
             egui::Frame::new()
-                .fill(if b.worn() { theme::GLINT } else { alpha(theme::SILVER, 0.2) })
+                .fill(if bad { theme::GLINT } else { alpha(theme::SILVER, 0.2) })
                 .corner_radius(10)
                 .inner_margin(egui::Margin::symmetric(8, 1))
                 .show(ui, |ui| {
-                    let ink = if b.worn() { theme::INK } else { col };
-                    ui.label(egui::RichText::new(if b.worn() { format!("⚠ {verdict}") } else { verdict.to_string() }).font(theme::bold(13.0)).color(ink));
+                    let ink = if bad { theme::INK } else if known { Color32::WHITE } else { theme::TEXT_DIM };
+                    let text = if bad { format!("⚠ {verdict}") } else { verdict.to_string() };
+                    ui.label(egui::RichText::new(text).font(theme::bold(13.0)).color(ink));
                 });
         });
     });
+}
+
+fn drive_ui(ui: &mut egui::Ui, index: usize, d: &Drive) {
+    let verdict = d.verdict();
+    let health = d.health.clone().unwrap_or_default();
+    let big = match (health.life_left(), verdict) {
+        (Some(l), _) => format!("{l}%"),
+        (None, Verdict::Unknown) => "?".into(),
+        (None, v) if v.bad() => "⚠".into(),
+        (None, _) => "✔".into(),
+    };
+    let mut wear = Vec::new();
+    if let Some(l) = health.life_left() {
+        wear.push((t("Life left"), format!("{l}%")));
+    }
+    if let Some(b) = health.written_bytes {
+        wear.push((t("Written so far"), drives::size_text(b)));
+    }
+    if let Some(n) = health.media_errors {
+        wear.push((t("Data errors"), if n == 0 { t("none").into() } else { n.to_string() }));
+    }
+    if let Some(n) = health.bad_sectors {
+        wear.push((t("Bad sectors"), if n == 0 { t("none").into() } else { n.to_string() }));
+    }
+    let mut used = Vec::new();
+    if let Some(n) = health.hours {
+        used.push((t("Hours used"), tr!("{0} (about {1} days)", n, n / 24)));
+    }
+    if let Some(n) = health.power_cycles {
+        used.push((t("Times switched on"), n.to_string()));
+    }
+    if let Some(c) = health.temperature_c {
+        used.push((t("Temperature"), format!("{c:.0} °C")));
+    }
+    let head = |ui: &mut egui::Ui| health_head(ui, &big, 34.0, &d.text(), verdict.text(), verdict.bad(), verdict != Verdict::Unknown);
+    // The details sit beside the name if a long one fits, otherwise under it.
+    let beside = ui.available_width() > 1200.0;
+    if !beside {
+        head(ui);
+        if wear.is_empty() && used.is_empty() {
+            return;
+        }
+        ui.add_space(4.0);
+    }
+    ui.columns(if beside { 3 } else { 2 }, |cols| {
+        if beside {
+            head(&mut cols[0]);
+        }
+        let n = cols.len();
+        grid(&mut cols[n - 2], ("sys-drive-wear", index), &wear);
+        grid(&mut cols[n - 1], ("sys-drive-use", index), &used);
+    });
+}
+
+fn battery_ui(ui: &mut egui::Ui, b: &Battery) {
+    let verdict = match b.health {
+        Some(h) if h >= GOOD_HEALTH => t("Good"),
+        Some(h) if h >= 0.6 => t("Worn"),
+        Some(_) => t("Replace soon"),
+        None => t("Not reported"),
+    };
+    let big = b.health.map_or("?".to_string(), |h| format!("{}%", pct(h)));
+    health_head(ui, &big, 40.0, t("Battery health"), verdict, b.worn(), b.health.is_some());
     // Gauge: capacity now against capacity when new, with the 80% line marked.
     if let Some(h) = b.health {
         ui.add_space(4.0);
@@ -642,20 +741,6 @@ fn ram_text(bytes: u64) -> String {
 fn installed_gb(gib: f64) -> u32 {
     const SIZES: [u32; 14] = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128];
     SIZES.iter().copied().find(|s| f64::from(*s) >= gib - 0.05).unwrap_or_else(|| gib.ceil() as u32)
-}
-
-fn drive_text(d: &Drive) -> String {
-    let size = size_text(d.bytes);
-    match d.kind {
-        "" => format!("{} · {size}", d.name),
-        k => format!("{} · {size} {}", d.name, k),
-    }
-}
-
-/// Drive sizes the way makers label them (decimal GB/TB).
-fn size_text(bytes: u64) -> String {
-    let gb = bytes as f64 / 1e9;
-    if gb >= 1000.0 { format!("{:.1} TB", gb / 1000.0) } else { format!("{gb:.0} GB") }
 }
 
 fn pct(x: f32) -> u32 {
@@ -876,65 +961,6 @@ fn parse_smbios(data: &[u8]) -> Dmi {
     dmi
 }
 
-#[cfg(target_os = "linux")]
-fn read_drives() -> Vec<Drive> {
-    let mut out = Vec::new();
-    let Ok(dir) = std::fs::read_dir("/sys/block") else { return out };
-    let mut names: Vec<String> = dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    names.sort();
-    for name in names {
-        if ["loop", "ram", "zram", "dm-", "md", "sr", "fd", "nbd"].iter().any(|p| name.starts_with(p)) {
-            continue;
-        }
-        // The small boot and key-storage areas of an eMMC chip aren't drives of their own.
-        if name.starts_with("mmcblk") && (name.contains("boot") || name.contains("rpmb")) {
-            continue;
-        }
-        let read = |f: &str| std::fs::read_to_string(format!("/sys/block/{name}/{f}")).map(|s| s.trim().to_string()).unwrap_or_default();
-        let bytes = read("size").parse::<u64>().unwrap_or(0) * 512;
-        if bytes == 0 {
-            continue;
-        }
-        let model = read("device/model");
-        let kind = if read("removable") == "1" || std::fs::canonicalize(format!("/sys/block/{name}")).is_ok_and(|p| p.to_string_lossy().contains("/usb")) {
-            "USB"
-        } else if name.starts_with("nvme") {
-            "NVMe SSD"
-        } else if name.starts_with("mmcblk") {
-            "eMMC"
-        } else if read("queue/rotational") == "1" {
-            "HDD"
-        } else {
-            "SSD"
-        };
-        out.push(Drive { name: if model.is_empty() { name } else { model }, bytes, kind });
-    }
-    out
-}
-
-#[cfg(not(target_os = "linux"))]
-fn read_drives() -> Vec<Drive> {
-    use sysinfo::{DiskKind, Disks};
-    let Ok(disks) = Disks::new_with_refreshed_list() else { return Vec::new() };
-    disks
-        .iter()
-        .filter(|d| d.total_space() > 0)
-        .map(|d| Drive {
-            name: d.mount_point().display().to_string(),
-            bytes: d.total_space(),
-            kind: if d.is_removable() {
-                "USB"
-            } else {
-                match d.kind() {
-                    DiskKind::SSD => "SSD",
-                    DiskKind::HDD => "HDD",
-                    _ => "",
-                }
-            },
-        })
-        .collect()
-}
-
 fn collect() -> Info {
     use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
     let sys = System::new_with_specifics(
@@ -958,7 +984,6 @@ fn collect() -> Info {
         cores: System::physical_core_count().ok(),
         threads: cpus.len(),
         ram_bytes: sys.as_ref().map_or(0, |s| s.total_memory()),
-        drives: read_drives(),
     }
 }
 

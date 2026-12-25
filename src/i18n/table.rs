@@ -1,7 +1,7 @@
 //! Translations: one row per English string, columns [English, 简体中文, Bahasa Melayu, 日本語].
 //! `{0}`, `{1}`… are values filled in at run time and may be reordered.
 
-pub static ROWS: &[&[[&str; 4]]] = &[MAIN, KEYBOARD, MOUSE, GAMEPAD, DISPLAY, SPEAKERS, MIC, CAMERA, REPORT, MIC_HINT, QUICK, SHELL, POLISH, SYSTEM, DRIFT, MOTION, TOUCH, REFRESH, BATTERY];
+pub static ROWS: &[&[[&str; 4]]] = &[MAIN, KEYBOARD, MOUSE, GAMEPAD, DISPLAY, SPEAKERS, MIC, CAMERA, REPORT, MIC_HINT, QUICK, SHELL, POLISH, SYSTEM, DRIFT, MOTION, TOUCH, REFRESH, BATTERY, DRIVES];
 
 const MAIN: &[[&str; 4]] = &[
     ["Keyboard", "键盘", "Papan Kekunci", "キーボード"],
@@ -450,8 +450,8 @@ const POLISH: &[[&str; 4]] = &[
 ];
 
 const SYSTEM: &[[&str; 4]] = &[
-    ["Model, serial number, specs and battery health", "型号、序列号、配置和电池健康度", "Model, nombor siri, spesifikasi dan kesihatan bateri", "型番・シリアル番号・スペック・バッテリー状態"],
-    ["Check the model, serial number and battery health, then press Next.", "查看型号、序列号和电池健康度，然后按“下一步”。", "Semak model, nombor siri dan kesihatan bateri, kemudian tekan Seterusnya.", "型番、シリアル番号、バッテリーの状態を確認して「次へ」を押してください。"],
+    ["Model, serial number, battery and drive health", "型号、序列号、电池和硬盘健康度", "Model, nombor siri, kesihatan bateri dan pemacu", "型番・シリアル番号・バッテリーとドライブの状態"],
+    ["Check the model, serial number, battery and drive health, then press Next.", "查看型号、序列号、电池和硬盘健康度，然后按“下一步”。", "Semak model, nombor siri, kesihatan bateri dan pemacu, kemudian tekan Seterusnya.", "型番、シリアル番号、バッテリーとドライブの状態を確認して「次へ」を押してください。"],
     ["Peeking inside this computer…", "正在看看这台电脑里面有什么…", "Sedang mengintai ke dalam komputer ini…", "このコンピューターの中をのぞき中…"],
     ["This battery is getting tired… (；ω；)", "这块电池有点累了…（；ω；）", "Bateri ini semakin letih… (；ω；)", "このバッテリー、だいぶお疲れみたい…（；ω；）"],
     ["Here's what's inside this computer~ ♪", "这台电脑里面有这些~ ♪", "Inilah isi komputer ini~ ♪", "このコンピューターの中身はこちら~ ♪"],
@@ -703,4 +703,26 @@ const BATTERY: &[[&str; 4]] = &[
     ["Sudden drop from {0}% to {1}%: the battery may be failing", "电量从 {0}% 突降到 {1}%：电池可能即将损坏", "Susutan mendadak daripada {0}% ke {1}%: bateri mungkin semakin rosak", "{0}% から {1}% への急な低下: バッテリー故障の可能性"],
     ["{0} s", "{0} 秒", "{0} s", "{0} 秒"],
     ["{0} min {1} s", "{0} 分 {1} 秒", "{0} min {1} s", "{0} 分 {1} 秒"],
+];
+
+const DRIVES: &[[&str; 4]] = &[
+    ["Drive health", "硬盘健康度", "Kesihatan pemacu", "ドライブの状態"],
+    ["Has errors", "有错误", "Ada ralat", "エラーあり"],
+    ["Failing: back up now", "即将损坏：请立即备份", "Hampir rosak: buat sandaran sekarang", "故障寸前：今すぐバックアップ"],
+    ["Life left", "剩余寿命", "Baki hayat", "残り寿命"],
+    ["Written so far", "已写入", "Telah ditulis", "総書き込み量"],
+    ["Data errors", "数据错误", "Ralat data", "データエラー"],
+    ["Bad sectors", "坏扇区", "Sektor rosak", "不良セクター"],
+    ["Hours used", "使用时长（小时）", "Jam digunakan", "使用時間"],
+    ["{0} (about {1} days)", "{0}（约 {1} 天）", "{0} (kira-kira {1} hari)", "{0}（約 {1} 日）"],
+    ["Times switched on", "通电次数", "Kali dihidupkan", "電源投入回数"],
+    ["Life left is the drive's own estimate from how much has been written to it. Hard drives don't wear that way: for them, bad sectors are the warning sign.", "剩余寿命是硬盘根据已写入的数据量自行估算的。机械硬盘不会这样磨损：对它们来说，坏扇区才是警告信号。", "Baki hayat ialah anggaran pemacu itu sendiri berdasarkan jumlah data yang telah ditulis. Cakera keras tidak haus begitu: baginya, sektor rosak ialah tanda amaran.", "残り寿命は、書き込んだ量からドライブ自身が見積もった値です。ハードディスクはこの減り方をしないので、不良セクターが注意のサインです。"],
+    ["{0}% life left", "剩余寿命 {0}%", "baki hayat {0}%", "残り寿命 {0}%"],
+    ["{0} hours of use", "已使用 {0} 小时", "{0} jam digunakan", "使用時間 {0} 時間"],
+    ["{0} written", "已写入 {0}", "{0} telah ditulis", "書き込み {0}"],
+    ["{0} data errors", "{0} 个数据错误", "{0} ralat data", "データエラー {0} 件"],
+    ["{0} bad sectors", "{0} 个坏扇区", "{0} sektor rosak", "不良セクター {0} 個"],
+    ["Drive health ({0}): {1}", "硬盘健康度（{0}）：{1}", "Kesihatan pemacu ({0}): {1}", "ドライブの状態（{0}）：{1}"],
+    ["This drive reports that it is failing: back up everything on it now.", "这块硬盘报告自己即将损坏：请立即备份其中的所有数据。", "Pemacu ini melaporkan bahawa ia hampir rosak: buat sandaran semua isinya sekarang.", "このドライブは故障が近いと報告しています。今すぐ中身をすべてバックアップしてください。"],
+    ["Back up your files, this drive is failing! (>_<)", "快备份文件，这块硬盘快坏了！(>_<)", "Sandarkan fail anda, pemacu ini hampir rosak! (>_<)", "ファイルをバックアップして！このドライブ、壊れそう！(>_<)"],
 ];

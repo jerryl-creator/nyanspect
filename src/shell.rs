@@ -29,7 +29,7 @@ fn blurb(tab: Tab) -> &'static str {
         Tab::Display => "Dead pixels, backlight bleed, banding, refresh rate",
         Tab::Audio => "Each speaker, and your microphone",
         Tab::Camera => "Live picture, resolution and frame rate",
-        Tab::System => "Model, serial number, specs and battery health",
+        Tab::System => "Model, serial number, battery and drive health",
         _ => "",
     }
 }

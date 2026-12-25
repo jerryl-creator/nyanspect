@@ -22,10 +22,12 @@ starship-battery = "0.12.0"
 v4l = "0.14"
 # Motion sensors: reading the kernel's evdev device (ioctl for its value ranges).
 libc = "0.2.191"
+# Drive health from the UDisks2 service (already in the build for screen readers).
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.dependencies]
 nokhwa = { version = "0.10.11", default-features = false, features = ["input-msmf"] }
-windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }
 # Motion sensors: PlayStation controllers' raw reports (pure-Rust Windows backend, no C).
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 

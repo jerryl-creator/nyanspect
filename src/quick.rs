@@ -40,7 +40,7 @@ impl Step {
 
     fn how(self) -> &'static str {
         match self {
-            Step::System => "Check the model, serial number and battery health, then press Next.",
+            Step::System => "Check the model, serial number, battery and drive health, then press Next.",
             Step::Keyboard => "Press every key once: each one lights up when it works. Press Next when you're done.",
             Step::Mouse => "Click each mouse button, scroll up and down, and double-click in the box.",
             Step::Touch => "Laptop? Try the touchpad gestures. Touchscreen? Paint the whole box. Neither? Press Skip.",
