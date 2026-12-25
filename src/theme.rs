@@ -258,8 +258,31 @@ pub fn setup(ctx: &egui::Context) -> bool {
     have_cjk
 }
 
-/// Frosted "glass" card.
+/// The Focus layout is on: plain and still, so nothing needs redrawing until something changes.
+static FOCUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_focus(on: bool) {
+    FOCUS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn focus() -> bool {
+    FOCUS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The clock for purely decorative movement: it stands still in the Focus layout.
+pub fn decor_time(ui: &Ui) -> f32 {
+    if focus() { 0.0 } else { ui.input(|i| i.time as f32) }
+}
+
+/// Frosted "glass" card (a flat one in the Focus layout).
 pub fn card() -> egui::Frame {
+    if focus() {
+        return egui::Frame::new()
+            .fill(Color32::from_rgb(21, 21, 24))
+            .stroke(Stroke::new(1.0, alpha(LIGHT, 0.14)))
+            .corner_radius(12)
+            .inner_margin(16);
+    }
     egui::Frame::new()
         .fill(Color32::from_rgba_unmultiplied(16, 16, 18, 200))
         .stroke(Stroke::new(1.0, alpha(LIGHT, 0.18)))
@@ -354,6 +377,9 @@ pub fn hgradient(painter: &egui::Painter, rect: Rect, r: f32, left: Color32, rig
 
 /// Soft radial glow: solid in the centre fading to transparent.
 pub fn glow(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) {
+    if focus() {
+        return;
+    }
     let mut mesh = Mesh::default();
     mesh.colored_vertex(center, color);
     let n = 40u32;
@@ -369,6 +395,9 @@ pub fn glow(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) 
 
 /// Glow around a rounded rect (stacked translucent outlines).
 pub fn rect_glow(painter: &egui::Painter, rect: Rect, r: f32, color: Color32, strength: f32) {
+    if focus() {
+        return;
+    }
     for i in 1..=6 {
         let e = i as f32 * 2.0;
         let a = strength * 0.22 * (1.0 - i as f32 / 7.0);
@@ -438,11 +467,14 @@ pub fn note(ui: &mut Ui, text: &str, size: f32) {
     });
 }
 
+/// How wide `fancy_button` draws this label: at least `min`, more for longer translations.
+pub fn fancy_width(ui: &Ui, label: &str, min: f32) -> f32 {
+    min.max(ui.painter().layout_no_wrap(label.to_string(), bold(15.0), Color32::WHITE).size().x + 30.0)
+}
+
 /// Gradient pill button with hover glow and press bounce.
 pub fn fancy_button(ui: &mut Ui, label: &str, size: Vec2, c1: Color32, c2: Color32, enabled: bool) -> Response {
-    // Grow to fit longer (translated) labels.
-    let text_w = ui.painter().layout_no_wrap(label.to_string(), bold(15.0), Color32::WHITE).size().x;
-    let size = Vec2::new(size.x.max(text_w + 30.0), size.y);
+    let size = Vec2::new(fancy_width(ui, label, size.x), size.y);
     let (rect, resp) = // Sense::CLICK (not click()) so buttons never take keyboard focus: otherwise Space/Enter
     // during the keyboard test would "press" the last-clicked button (e.g. Reset).
     ui.allocate_exact_size(size, if enabled { Sense::CLICK } else { Sense::hover() });

@@ -153,23 +153,39 @@ impl QuickCheck {
             }
 
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new(tr!("Quick check · step {0} of {1}", self.current + 1, n))
-                                .size(12.5)
-                                .color(theme::TEXT_DIM),
-                        );
-                        badge(ui, status, available);
-                    });
-                    let how = if available { t(step.how()) } else { t("No controller is connected, so this step will be skipped. Plug one in to test it.") };
-                    ui.label(egui::RichText::new(how).font(theme::bold(14.5)).color(Color32::WHITE));
+            let last = self.current + 1 == n;
+            let next = if last { t("Finish ✔") } else { t("Next ▶") };
+            let mut row = vec![(next, 120.0), (t("Skip"), 80.0), (t("◀ Back"), 90.0), (t("✕ Exit"), 80.0)];
+            if !on_tab {
+                row.push((t("Show this step"), 130.0));
+            }
+            let gap = 6.0 + 2.0 * ui.spacing().item_spacing.x;
+            let buttons: f32 = row.iter().map(|(label, min)| theme::fancy_width(ui, label, *min) + gap).sum();
+            let step_line = tr!("Quick check · step {0} of {1}", self.current + 1, n);
+            let instructions = |ui: &mut egui::Ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(step_line.as_str()).size(12.5).color(theme::TEXT_DIM));
+                    badge(ui, status, available);
                 });
+                let how = if available { t(step.how()) } else { t("No controller is connected, so this step will be skipped. Plug one in to test it.") };
+                ui.label(egui::RichText::new(how).font(theme::bold(14.5)).color(Color32::WHITE));
+            };
+            // Beside the buttons if there's room (the text wraps), otherwise above them.
+            let room = ui.available_width() - buttons;
+            let beside = room >= 280.0;
+            if !beside {
+                instructions(ui);
+                ui.add_space(4.0);
+            }
+            ui.horizontal(|ui| {
+                if beside {
+                    ui.vertical(|ui| {
+                        ui.set_max_width(room);
+                        instructions(ui);
+                    });
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let last = self.current + 1 == n;
                     let done = matches!(status, Status::Pass | Status::Issue);
-                    let next = if last { t("Finish ✔") } else { t("Next ▶") };
                     let (c1, c2) = if done || !available { (theme::ACCENT, theme::SILVER) } else { (theme::LIGHT, theme::STEEL) };
                     if theme::fancy_button(ui, next, Vec2::new(120.0, 36.0), c1, c2, true).clicked() {
                         action = self.advance(status, !available);

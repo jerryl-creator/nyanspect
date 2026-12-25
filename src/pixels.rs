@@ -155,7 +155,7 @@ impl PixelTest {
         } else {
             mascot.say(tr!("{0} spot(s) marked. Check them in the Report tab~", self.marks.len()));
         }
-        let time = ui.input(|i| i.time as f32);
+        let time = theme::decor_time(ui);
 
         theme::card().show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -205,7 +205,7 @@ impl PixelTest {
                 let p = ui.painter();
                 let step = (row.width() / list.len() as f32).min(56.0);
                 for (i, s) in list.iter().enumerate() {
-                    let bob = (time * 2.0 + i as f32 * 0.6).sin() * 4.0;
+                    let bob = if theme::focus() { 0.0 } else { (time * 2.0 + i as f32 * 0.6).sin() * 4.0 };
                     let center = Pos2::new(row.left() + step * (i as f32 + 0.5), row.center().y + bob);
                     let r = Rect::from_center_size(center, Vec2::splat(34.0));
                     match s.fill {

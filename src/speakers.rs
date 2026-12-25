@@ -397,8 +397,13 @@ impl SpeakerTest {
         };
         let playing = mode != Mode::Off;
         if playing {
-            // The waveform and sweep readout animate while a tone plays.
-            ui.ctx().request_repaint();
+            // The waveform and sweep readout animate while a tone plays. In the Focus layout
+            // only the readouts change.
+            if theme::focus() {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            } else {
+                ui.ctx().request_repaint();
+            }
         }
         match mode {
             Mode::Off => mascot.say(t("Turn your volume down a bit first, ne~ (・ω・)")),
@@ -428,7 +433,7 @@ impl SpeakerTest {
             let row_w = n as f32 * orb + (n.saturating_sub(1)) as f32 * spacing;
             let (area, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), orb + 82.0), Sense::hover());
             let start_x = area.center().x - row_w / 2.0;
-            let time = ui.input(|i| i.time as f32);
+            let time = theme::decor_time(ui);
             for c in 0..n {
                 let center = Pos2::new(start_x + orb / 2.0 + c as f32 * (orb + spacing), area.top() + orb / 2.0 + 10.0);
                 let r = Rect::from_center_size(center, Vec2::splat(orb));
@@ -490,7 +495,7 @@ impl SpeakerTest {
             theme::card().show(&mut cols[0], |ui| {
                 theme::card_title(ui, "Waveform", "波形", cjk);
                 let freq = if mode == Mode::Sweep { current } else { self.shared.lock().unwrap().freq };
-                visualizer(ui, playing, wave, freq, volume, ui.input(|i| i.time as f32));
+                visualizer(ui, playing, wave, freq, volume, theme::decor_time(ui));
                 ui.add_space(6.0);
                 let status = match mode {
                     Mode::Off => t("Stopped").to_string(),

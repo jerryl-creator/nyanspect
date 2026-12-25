@@ -79,6 +79,8 @@ struct App {
     reduce_motion: bool,
     show_mascot: bool,
     ui_scale: f32,
+    /// The plain, still Focus layout (theme::focus() holds the same for drawing code).
+    pub(crate) focus: bool,
     pub(crate) theme: theme::ThemeChoice,
     /// Whether the window's title bar was last told to be light.
     light_applied: Option<bool>,
@@ -132,6 +134,8 @@ impl App {
             reduce_motion: saved.reduce_motion,
             show_mascot: saved.show_mascot,
             ui_scale: saved.ui_scale,
+            // Dev: NYANSPECT_FOCUS=1 shows the Focus layout.
+            focus: saved.focus || std::env::var("NYANSPECT_FOCUS").is_ok(),
             theme: dev_theme().unwrap_or(saved.theme),
             light_applied: None,
             clear_armed_until: 0.0,
@@ -139,6 +143,7 @@ impl App {
             statuses: Vec::new(),
         };
         app.bg.enabled = !app.reduce_motion;
+        theme::set_focus(app.focus);
         if (app.ui_scale - 1.0).abs() > 0.01 {
             cc.egui_ctx.set_zoom_factor(app.ui_scale);
         }
@@ -303,6 +308,7 @@ impl eframe::App for App {
         s.reduce_motion = self.reduce_motion;
         s.show_mascot = self.show_mascot;
         s.ui_scale = self.ui_scale;
+        s.focus = self.focus;
         s.theme = self.theme;
         eframe::set_value(storage, settings::KEY, &s);
     }
@@ -333,8 +339,9 @@ impl eframe::App for App {
         let perf_t0 = std::time::Instant::now();
         self.refresh_statuses();
         let perf_status = perf_t0.elapsed();
-        if self.report.capturing() {
-            // A plain background, so the pieces of the report image join without seams.
+        if self.focus || self.report.capturing() {
+            // A plain background: still in the Focus layout, and the pieces of a saved report
+            // image join without seams.
             ctx.layer_painter(egui::LayerId::background()).rect_filled(ctx.content_rect(), 0.0, theme::BG_TOP);
         } else {
             self.bg.paint(ctx);
@@ -342,18 +349,25 @@ impl eframe::App for App {
         let perf_bg = perf_t0.elapsed() - perf_status;
 
         let compact = shell::is_compact(ctx);
-        egui::Panel::left("nav")
-            .exact_size(if compact { 76.0 } else { 236.0 })
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(8, 8, 10, 190))
-                    .stroke(egui::Stroke::new(1.0, alpha(theme::LIGHT, 0.10)))
-                    .inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 12 }),
-            )
-            .show(ui, |ui| self.sidebar(ui));
-        egui::Panel::top("top").show_separator_line(false).show(ui, |ui| self.top_bar(ui));
+        if self.focus {
+            egui::Panel::top("focus-bar")
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(shell::FOCUS_BAR).inner_margin(egui::Margin::symmetric(12, 7)))
+                .show(ui, |ui| self.focus_bar(ui));
+        } else {
+            egui::Panel::left("nav")
+                .exact_size(if compact { 76.0 } else { 236.0 })
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(
+                    egui::Frame::new()
+                        .fill(Color32::from_rgba_unmultiplied(8, 8, 10, 190))
+                        .stroke(egui::Stroke::new(1.0, alpha(theme::LIGHT, 0.10)))
+                        .inner_margin(egui::Margin { left: 8, right: 8, top: 0, bottom: 12 }),
+                )
+                .show(ui, |ui| self.sidebar(ui));
+            egui::Panel::top("top").show_separator_line(false).show(ui, |ui| self.top_bar(ui));
+        }
         self.gamepad.poll(ctx);
 
         self.speakers.follow_device(ctx.input(|i| i.time));
@@ -409,10 +423,10 @@ impl eframe::App for App {
         }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, right: 18, top: 6, bottom: 18 }))
+            .frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, right: 18, top: if self.focus { 12 } else { 6 }, bottom: 18 }))
             .show(ui, |ui| {
                 // Fade + slide the page in when switching tabs.
-                let appear = if self.reduce_motion { 1.0 } else { page_appear(ctx, self.tab as u8) };
+                let appear = if self.reduce_motion || self.focus { 1.0 } else { page_appear(ctx, self.tab as u8) };
                 ui.set_opacity(appear);
                 ui.add_space((1.0 - appear) * 24.0);
                 self.keyboard.fit_height = ui.available_height();
@@ -477,7 +491,17 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(t));
         }
         perf_report(ctx, perf_bg, perf_t0.elapsed());
-        pace_frames(ctx, self.reduce_motion);
+        if self.focus {
+            // Seconds a page keeps moving after input: the mouse trail, the chatter flash.
+            let settle = match self.tab {
+                Tab::Mouse => 2.6,
+                Tab::Keyboard => 1.1,
+                _ => 0.0,
+            };
+            pace_focus(ctx, settle);
+        } else {
+            pace_frames(ctx, self.reduce_motion);
+        }
     }
 }
 
@@ -573,6 +597,46 @@ fn pace_frames(ctx: &egui::Context, reduce_motion: bool) {
         12.0
     };
     ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / fps));
+}
+
+/// The Focus layout's frame rate. Input, running animations and live tests ask for their own
+/// frames; otherwise this only looks in now and then, for a controller being plugged in, a
+/// battery reading, or a message to clear.
+fn pace_focus(ctx: &egui::Context, settle: f64) {
+    let (minimized, focused, now, had_input) = ctx.input(|i| {
+        let vp = i.viewport();
+        (vp.minimized.unwrap_or(false), vp.focused.unwrap_or(true), i.time, !i.events.is_empty())
+    });
+    if minimized {
+        return;
+    }
+    let key = egui::Id::unique("last-input");
+    if had_input {
+        ctx.data_mut(|d| d.insert_temp(key, now));
+    }
+    let last = ctx.data(|d| d.get_temp::<f64>(key));
+    let quiet = last.map_or(f64::MAX, |l| now - l);
+    ctx.request_repaint_after(std::time::Duration::from_secs_f64(focus_wait(quiet, settle, focused)));
+}
+
+/// Seconds until the next look: `quiet` is the time since the last input.
+fn focus_wait(quiet: f64, settle: f64, focused: bool) -> f64 {
+    match (quiet < settle, focused) {
+        (true, _) => 1.0 / 60.0,
+        (false, true) => 0.5,
+        (false, false) => 1.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_focus_layout_rests_unless_something_is_moving() {
+        assert_eq!(super::focus_wait(0.1, 0.0, true), 0.5, "most pages rest at once");
+        assert!(super::focus_wait(0.1, 2.6, true) < 0.02, "the mouse trail fades smoothly");
+        assert_eq!(super::focus_wait(3.0, 2.6, true), 0.5);
+        assert_eq!(super::focus_wait(3.0, 2.6, false), 1.0, "slower behind other windows");
+    }
 }
 
 /// Which GPU/API ended up drawing the app (shown when hovering the logo).

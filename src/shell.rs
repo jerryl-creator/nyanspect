@@ -10,6 +10,10 @@ use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind,
 const COMPACT_BELOW: f32 = 1280.0;
 pub const TEXT_SIZES: [(f32, &str); 4] = [(0.9, "Small"), (1.0, "Normal"), (1.15, "Large"), (1.3, "Extra large")];
 
+/// The Focus layout's bar, and its open tab.
+pub const FOCUS_BAR: Color32 = Color32::from_rgb(8, 8, 10);
+const FOCUS_TAB: Color32 = Color32::from_rgb(226, 226, 230);
+
 /// Icons-only sidebar: narrow windows (or NYANSPECT_COMPACT for screenshots).
 pub fn is_compact(ctx: &egui::Context) -> bool {
     ctx.content_rect().width() < COMPACT_BELOW || std::env::var("NYANSPECT_COMPACT").is_ok()
@@ -47,6 +51,44 @@ fn status_mark(p: &egui::Painter, c: Pos2, status: Status) {
         }
         Status::NotTested => {}
     }
+}
+
+/// A tab's status in the Focus bar, on its icon's corner: filled = passed, "!" = issue, ring = in progress.
+fn tab_dot(p: &egui::Painter, c: Pos2, status: Status, selected: bool) {
+    let ink = if selected { theme::INK } else { Color32::WHITE };
+    // A gap around the mark, so it doesn't run into the icon.
+    if status != Status::NotTested {
+        p.circle_filled(c, if status == Status::Issue { 7.0 } else { 5.5 }, if selected { FOCUS_TAB } else { FOCUS_BAR });
+    }
+    match status {
+        Status::Pass => {
+            p.circle_filled(c, 3.5, ink);
+        }
+        Status::Issue => {
+            p.circle_filled(c, 5.5, ink);
+            p.text(c, Align2::CENTER_CENTER, "!", theme::bold(9.0), if selected { Color32::WHITE } else { theme::INK });
+        }
+        Status::InProgress => {
+            p.circle_stroke(c, 3.2, Stroke::new(1.5, ink));
+        }
+        Status::NotTested => {}
+    }
+}
+
+/// The status in words, as a pill. `at` gives its top-left corner from its size.
+fn status_pill(p: &egui::Painter, status: Status, at: impl Fn(Vec2) -> Pos2) -> Rect {
+    let (fill, ink) = match status {
+        Status::Pass => (Color32::WHITE, theme::INK),
+        Status::Issue => (theme::GLINT, theme::INK),
+        Status::InProgress => (alpha(theme::SILVER, 0.35), Color32::WHITE),
+        Status::NotTested => (alpha(theme::SILVER, 0.15), theme::TEXT_DIM),
+    };
+    let galley = p.layout_no_wrap(t(status_text(status)).to_string(), theme::bold(12.0), ink);
+    let size = galley.size() + Vec2::new(18.0, 6.0);
+    let pill = Rect::from_min_size(at(size), size);
+    p.rect_filled(pill, 10.0, fill);
+    p.galley(pill.min + Vec2::new(9.0, 3.0), galley, ink);
+    pill
 }
 
 fn status_text(status: Status) -> &'static str {
@@ -138,7 +180,7 @@ impl App {
             logo.on_hover_text(tr!("Renderer: {0}", info));
         }
         let p = ui.painter();
-        let time = ui.input(|i| i.time as f32);
+        let time = theme::decor_time(ui);
         if compact {
             p.text(r.center(), Align2::CENTER_CENTER, "N", theme::bold(26.0), Color32::WHITE);
             theme::star(p, r.center() + Vec2::new(12.0, -12.0 + (time * 3.0).sin() * 2.0), 5.0, theme::GLINT);
@@ -226,6 +268,80 @@ impl App {
                 status_mark(p, pill.right_center() + Vec2::new(-16.0, 0.0), s);
             }
         }
+    }
+
+    // ---------------------------------------------------------------- Focus layout
+
+    /// The Focus layout's single bar: every page as a tab, then quick check, theme and language.
+    pub(crate) fn focus_bar(&mut self, ui: &mut egui::Ui) {
+        const H: f32 = 36.0;
+        const GAP: f32 = 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            let font = theme::bold(13.5);
+            let measure = |ui: &egui::Ui, s: &str| ui.painter().layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x;
+            let running = self.quick.is_some();
+            let quick = t("▶ Quick check");
+            let quick_w = measure(ui, quick) + 28.0;
+            let right = quick_w + 38.0 + Self::language_button_width(ui, false) + 5.0 * 8.0;
+            let room = ui.available_width() - right;
+            // Names on every tab if they fit, otherwise only on the open one.
+            let named: Vec<f32> = TABS.iter().map(|(_, _, name, _)| measure(ui, t(name)) + 48.0).collect();
+            let all = named.iter().sum::<f32>() + GAP * TABS.len() as f32 <= room;
+            for ((tab, icon, name, _), w) in TABS.iter().zip(named) {
+                let sel = self.tab == *tab;
+                let label = all || sel;
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(if label { w } else { 38.0 }, H), Sense::CLICK);
+                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                let resp = if label { resp } else { resp.on_hover_text(t(name)) };
+                if resp.clicked() {
+                    self.tab = *tab;
+                }
+                let p = ui.painter();
+                if sel {
+                    p.rect_filled(r, 9.0, FOCUS_TAB);
+                } else if resp.hovered() {
+                    p.rect_filled(r, 9.0, alpha(Color32::WHITE, 0.08));
+                }
+                let col = if sel { theme::INK } else if resp.hovered() { Color32::WHITE } else { theme::TEXT_DIM };
+                let at = if label { r.left_center() + Vec2::new(19.0, 0.0) } else { r.center() };
+                theme::icon(p, *icon, at, 18.0, col);
+                if label {
+                    p.text(r.left_center() + Vec2::new(35.0, 0.0), Align2::LEFT_CENTER, t(name), font.clone(), col);
+                }
+                if let Some(s) = self.tab_status(*tab) {
+                    tab_dot(p, at + Vec2::new(9.0, -8.0), s, sel);
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                self.language_button(ui, false);
+                self.theme_button(ui);
+                let hint = t("A guided tour through every test, one step at a time, ending with your report");
+                if theme::fancy_button(ui, quick, Vec2::new(quick_w, 32.0), theme::ACCENT, theme::SILVER, !running).on_hover_text(hint).clicked() {
+                    self.start_quick_check();
+                }
+            });
+        });
+    }
+
+    /// One row of the Focus layout's Home list. Returns true when clicked.
+    fn test_row(&self, ui: &mut egui::Ui, tab: Tab, status: Status, w: f32) -> bool {
+        let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 62.0), Sense::CLICK);
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let p = ui.painter();
+        p.rect_filled(r, 10.0, if resp.hovered() { Color32::from_rgb(34, 34, 38) } else { Color32::from_rgb(21, 21, 24) });
+        p.rect_stroke(r, 10.0, Stroke::new(1.0, alpha(theme::LIGHT, 0.14)), StrokeKind::Inside);
+        let (_, icon, name, _) = TABS.iter().find(|x| x.0 == tab).copied().unwrap_or(TABS[0]);
+        theme::icon(p, icon, r.left_center() + Vec2::new(30.0, 0.0), 24.0, Color32::WHITE);
+        let pill = status_pill(p, status, |size| r.right_center() + Vec2::new(-14.0 - size.x, -size.y / 2.0));
+        p.text(r.left_top() + Vec2::new(58.0, 21.0), Align2::LEFT_CENTER, t(name), theme::bold(15.5), Color32::WHITE);
+        // One line: a long description ends in "…" instead of running under the status.
+        let mut job = egui::text::LayoutJob::simple_singleline(t(blurb(tab)).to_string(), egui::FontId::proportional(12.5), theme::TEXT_DIM);
+        job.wrap = egui::text::TextWrapping::truncate_at_width((pill.left() - r.left() - 70.0).max(60.0));
+        let galley = p.layout_job(job);
+        p.galley(r.left_top() + Vec2::new(58.0, 33.0), galley, theme::TEXT_DIM);
+        resp.clicked()
     }
 
     // ---------------------------------------------------------------- top bar
@@ -416,15 +532,16 @@ impl App {
 
         ui.add_space(16.0);
         // Test cards: three per row (two on narrow windows).
-        let cols = if ui.available_width() > 900.0 { 3 } else { 2 };
-        let gap = 14.0;
+        let cols = if ui.available_width() > if self.focus { 1100.0 } else { 900.0 } { 3 } else { 2 };
+        let gap = if self.focus { 10.0 } else { 14.0 };
         let card_w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
         for row in tests.chunks(cols) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for tab in row {
                     let i = tests.iter().position(|x| x == tab).unwrap_or(0);
-                    if self.test_card(ui, *tab, statuses[i], card_w) {
+                    let clicked = if self.focus { self.test_row(ui, *tab, statuses[i], card_w) } else { self.test_card(ui, *tab, statuses[i], card_w) };
+                    if clicked {
                         self.tab = *tab;
                     }
                 }
@@ -466,16 +583,7 @@ impl App {
         let galley = p.layout(t(blurb(tab)).to_string(), egui::FontId::proportional(13.0), theme::TEXT_DIM, w - 92.0);
         p.galley(r.left_top() + Vec2::new(74.0, 46.0), galley, theme::TEXT_DIM);
         // Status pill bottom-left, "Open →" bottom-right
-        let (text, fill, ink) = match status {
-            Status::Pass => (status_text(status), Color32::WHITE, theme::INK),
-            Status::Issue => (status_text(status), theme::GLINT, theme::INK),
-            Status::InProgress => (status_text(status), alpha(theme::SILVER, 0.35), Color32::WHITE),
-            Status::NotTested => (status_text(status), alpha(theme::SILVER, 0.15), theme::TEXT_DIM),
-        };
-        let galley = p.layout_no_wrap(t(text).to_string(), theme::bold(12.0), ink);
-        let pill = Rect::from_min_size(r.left_bottom() + Vec2::new(18.0, -36.0), galley.size() + Vec2::new(18.0, 6.0));
-        p.rect_filled(pill, 10.0, fill);
-        p.galley(pill.min + Vec2::new(9.0, 3.0), galley, ink);
+        status_pill(p, status, |_| r.left_bottom() + Vec2::new(18.0, -36.0));
         p.text(r.right_bottom() + Vec2::new(-20.0, -26.0), Align2::RIGHT_CENTER, t("Open →"), theme::bold(13.0), lerp_color(theme::TEXT_DIM, Color32::WHITE, hover));
         resp.clicked()
     }
@@ -552,8 +660,25 @@ impl App {
                     ];
                     theme::segmented(ui, "set-theme", &opts, &mut self.theme);
                 });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(t("Layout")).font(theme::bold(14.0)).color(Color32::WHITE));
+                    ui.add_space(6.0);
+                    let opts = [
+                        (false, t("Anime"), t("The sidebar, the falling petals and Neko-chan")),
+                        (true, t("Focus"), t("One slim bar of tabs, more room for each test and nothing moving; uses the least power")),
+                    ];
+                    if theme::segmented(ui, "set-layout", &opts, &mut self.focus) {
+                        theme::set_focus(self.focus);
+                    }
+                });
                 ui.add_space(10.0);
-                theme::toggle(ui, &mut self.keyboard.sfx.enabled, t("Keyboard sound effects"), t("Anime pop-ups and sounds when you press keys"));
+                let sfx_hint = if self.focus { t("Sounds when you press keys") } else { t("Anime pop-ups and sounds when you press keys") };
+                theme::toggle(ui, &mut self.keyboard.sfx.enabled, t("Keyboard sound effects"), sfx_hint);
+                // Nothing moves in the Focus layout, and Neko-chan isn't there.
+                if self.focus {
+                    return;
+                }
                 ui.add_space(8.0);
                 if theme::toggle(ui, &mut self.reduce_motion, t("Reduce motion"), t("Stops the falling petals and page animations; also easier on slow PCs")) {
                     self.bg.enabled = !self.reduce_motion;

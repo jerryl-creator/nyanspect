@@ -482,6 +482,12 @@ impl KeyboardTest {
         for &(key, rect, _) in &spawn {
             self.sfx.spawn(key, rect);
         }
+        if theme::focus() {
+            // Focus layout: the sound plays, without pop-ups and sparkles.
+            self.sfx.clear_pops();
+            self.rings.clear();
+            spawn.clear();
+        }
         for (_, rect, first) in spawn {
             let n = if first { 14 } else { 6 };
             for _ in 0..n {
@@ -508,6 +514,9 @@ impl KeyboardTest {
     }
 
     fn draw_sparks(&mut self, ctx: &egui::Context, dt: f32) {
+        if theme::focus() {
+            self.sparks.clear();
+        }
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("sparks")));
         self.sparks.retain_mut(|s| {
             s.life += dt;

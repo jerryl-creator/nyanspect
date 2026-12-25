@@ -132,6 +132,10 @@ impl Sfx {
         }
     }
 
+    pub fn clear_pops(&mut self) {
+        self.pops.clear();
+    }
+
     pub fn paint(&mut self, ctx: &egui::Context, dt: f32, cjk: bool) {
         if self.pops.is_empty() {
             return;
