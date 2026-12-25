@@ -283,25 +283,31 @@ pub fn card_title(ui: &mut Ui, title: &str, jp: &str, cjk: bool) {
 
 // ---------- shape helpers ----------
 
+/// Straight pieces per rounded corner.
+const CORNER_STEPS: usize = 8;
+
 /// Points around a rounded rect, each with the direction pointing out of the shape there.
-fn rounded_points(rect: Rect, r: f32) -> Vec<(Pos2, Vec2)> {
-    const STEPS: usize = 8;
+fn rounded_points(rect: Rect, r: f32) -> [(Pos2, Vec2); 4 * (CORNER_STEPS + 1)] {
+    // The directions never change: work out the sines and cosines once (the keyboard page
+    // draws over two hundred of these shapes every frame).
+    static DIRECTIONS: std::sync::LazyLock<[Vec2; 4 * (CORNER_STEPS + 1)]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|k| {
+            let (corner, i) = (k / (CORNER_STEPS + 1), k % (CORNER_STEPS + 1));
+            Vec2::angled((corner as f32 + i as f32 / CORNER_STEPS as f32) * PI / 2.0)
+        })
+    });
     let r = r.min(rect.width() / 2.0).min(rect.height() / 2.0);
     let corners = [
-        (rect.right_bottom() + Vec2::new(-r, -r), 0.0),
-        (rect.left_bottom() + Vec2::new(r, -r), PI / 2.0),
-        (rect.left_top() + Vec2::new(r, r), PI),
-        (rect.right_top() + Vec2::new(-r, r), PI * 1.5),
+        rect.right_bottom() + Vec2::new(-r, -r),
+        rect.left_bottom() + Vec2::new(r, -r),
+        rect.left_top() + Vec2::new(r, r),
+        rect.right_top() + Vec2::new(-r, r),
     ];
-    let mut pts = Vec::with_capacity(4 * (STEPS + 1));
-    for (c, start) in corners {
-        for i in 0..=STEPS {
-            let a = start + (i as f32 / STEPS as f32) * PI / 2.0;
-            let out = Vec2::new(a.cos(), a.sin());
-            pts.push((c + out * r, out));
-        }
-    }
-    pts
+    let directions = &*DIRECTIONS;
+    std::array::from_fn(|k| {
+        let out = directions[k];
+        (corners[k / (CORNER_STEPS + 1)] + out * r, out)
+    })
 }
 
 /// Rounded rect filled with a gradient. `color_at` maps (0..1, 0..1) position to colour.
@@ -314,6 +320,8 @@ pub fn gradient_rect(painter: &egui::Painter, rect: Rect, r: f32, color_at: impl
 fn gradient_mesh(rect: Rect, r: f32, pixel: f32, color_at: impl Fn(f32, f32) -> Color32) -> Mesh {
     let pts = rounded_points(rect, r);
     let mut mesh = Mesh::default();
+    mesh.vertices.reserve_exact(1 + 2 * pts.len());
+    mesh.indices.reserve_exact(9 * pts.len());
     let uv = |p: Pos2| ((p.x - rect.left()) / rect.width(), (p.y - rect.top()) / rect.height());
     let color = |p: Pos2| {
         let (u, v) = uv(p);

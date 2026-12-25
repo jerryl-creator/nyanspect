@@ -58,7 +58,8 @@ CARGO="$("$RUSTUP" which cargo --toolchain stable)"
 export RUSTC="$("$RUSTUP" which rustc --toolchain stable)"
 export PATH="$(dirname "$RUSTC"):$PATH"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
-export CARGO_PROFILE_RELEASE_STRIP=true
+# Smaller download: optimize across all crates at once (slower to build, so not the default).
+export CARGO_PROFILE_RELEASE_STRIP=true CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 
 "$CARGO" build --release --locked --target "$TARGET"
 mkdir -p dist

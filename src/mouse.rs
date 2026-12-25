@@ -197,6 +197,11 @@ impl MouseTest {
         Section { title: "Mouse", jp: "マウス", status, lines }
     }
 
+    /// No button is held any more (called while another page is showing).
+    pub fn release_all(&mut self) {
+        self.down = [false; 5];
+    }
+
     pub fn reset(&mut self) {
         *self = Self { fit_height: self.fit_height, ..Self::default() };
     }

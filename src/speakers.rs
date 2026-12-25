@@ -10,6 +10,10 @@ use std::sync::{Arc, Mutex};
 
 /// How often to try again while there's no working output, in seconds.
 const RETRY_SECS: f64 = 1.5;
+/// Tones fade in and out over this long: starting or stopping one abruptly makes a click.
+const FADE_SECS: f32 = 0.006;
+/// Pause the output after this long without anything to play, in seconds.
+const REST_SECS: f64 = 4.0;
 
 /// The "Heard it?" answers of outputs used before, by device name and channel count, so
 /// going back to the speakers after trying headphones doesn't lose them.
@@ -59,6 +63,8 @@ struct Shared {
     mask: Vec<bool>,
     /// Channels actually sounding right now (differs from `mask` in Alternate mode).
     live: Vec<bool>,
+    /// Each channel's loudness right now, on its way to 0 or `volume`.
+    gain: Vec<f32>,
     sweep_secs: f32,
     phase: f32,
     elapsed: f32,
@@ -69,6 +75,15 @@ struct Shared {
     /// A recorded clip being played back (mic test), already at the output sample rate.
     clip: Vec<f32>,
     clip_pos: usize,
+}
+
+/// What the sliders control.
+#[derive(Clone, Copy, PartialEq)]
+struct ToneSettings {
+    wave: Wave,
+    freq: f32,
+    volume: f32,
+    sweep_secs: f32,
 }
 
 pub struct SpeakerTest {
@@ -83,6 +98,9 @@ pub struct SpeakerTest {
     retry_at: f64,
     answers: Answers,
     dev_lost: bool,
+    /// The output is paused because nothing needs it, and when something last did.
+    resting: bool,
+    used_at: f64,
     channels: usize,
     sample_rate: u32,
     device_name: String,
@@ -110,6 +128,7 @@ impl SpeakerTest {
             volume: 0.3,
             mask: vec![],
             live: vec![],
+            gain: vec![],
             sweep_secs: 10.0,
             phase: 0.0,
             elapsed: 0.0,
@@ -119,7 +138,7 @@ impl SpeakerTest {
             clip: Vec::new(),
             clip_pos: 0,
         }));
-        let mut me = Self { heard: vec![], played: vec![], shared, _stream: None, lost: Default::default(), retry_at: 0.0, answers: Default::default(), dev_lost: false, channels: 0, sample_rate: 0, device_name: String::new(), error: None };
+        let mut me = Self { heard: vec![], played: vec![], shared, _stream: None, lost: Default::default(), retry_at: 0.0, answers: Default::default(), dev_lost: false, resting: false, used_at: 0.0, channels: 0, sample_rate: 0, device_name: String::new(), error: None };
         if let Err(e) = me.open() {
             me.error = Some(e);
         }
@@ -143,6 +162,7 @@ impl SpeakerTest {
             let mut s = self.shared.lock().unwrap();
             s.mask = vec![true; self.channels];
             s.live = vec![false; self.channels];
+            s.gain = vec![0.0; self.channels];
         }
 
         let shared = self.shared.clone();
@@ -162,10 +182,9 @@ impl SpeakerTest {
                 device.build_output_stream(
                     stream_config.clone(),
                     move |data: &mut [$t], _| {
-                        let Ok(mut s) = shared.try_lock() else {
-                            data.fill(<$t as cpal::Sample>::EQUILIBRIUM);
-                            return;
-                        };
+                        // Wait for the lock (the window only ever holds it for a moment).
+                        // Skipping a block instead was heard as a crackle in the test tone.
+                        let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                         for frame in data.chunks_mut(channels) {
                             let v = next_sample(&mut s, sr);
                             let mut fx = sfx_audio::mix(&mut s.voices, 1.0 / sr);
@@ -174,7 +193,7 @@ impl SpeakerTest {
                                 s.clip_pos += 1;
                             }
                             for (c, out) in frame.iter_mut().enumerate() {
-                                let mut x = if s.live.get(c).copied().unwrap_or(false) { v } else { 0.0 };
+                                let mut x = v * s.gain.get(c).copied().unwrap_or(0.0);
                                 // Sound effects play on the front left/right (or mono) speakers.
                                 if fx != 0.0 && c < 2 {
                                     x = (x + fx).clamp(-1.0, 1.0);
@@ -227,27 +246,56 @@ impl SpeakerTest {
             s.clip_pos = 0;
         }
         self.error = self.open().err();
+        self.resting = false;
+        self.used_at = now;
         if self.error.is_none() {
             self.answers.restore(&self.device_name, &mut self.heard, &mut self.played);
         }
     }
 
-    pub fn load_settings(&mut self, s: &crate::settings::Settings) {
-        if let Ok(mut sh) = self.shared.lock() {
-            sh.volume = s.volume.clamp(0.0, 1.0);
-            sh.freq = s.freq.clamp(20.0, 20_000.0);
-            sh.wave = s.wave;
-            sh.sweep_secs = s.sweep_secs.clamp(3.0, 30.0);
+    /// Let the sound card rest when no page needs it (an open stream keeps it awake, which
+    /// costs battery). `wanted`: a page that makes sounds is showing.
+    pub fn rest_when_idle(&mut self, wanted: bool, now: f64) {
+        let sounding = self.shared.lock().is_ok_and(|s| s.mode != Mode::Off || !s.voices.is_empty() || s.clip_pos < s.clip.len());
+        if wanted || sounding {
+            self.used_at = now;
+            if self.resting {
+                self.resting = false;
+                if self._stream.as_ref().is_some_and(|s| s.play().is_err()) {
+                    self.lost.store(true, Ordering::Relaxed); // reopen it
+                }
+            }
+        } else if !self.resting && now - self.used_at > REST_SECS {
+            self.resting = true;
+            // Not every output can pause; then it simply keeps running.
+            if let Some(s) = &self._stream {
+                let _ = s.pause();
+            }
         }
     }
 
+    fn tone_settings(&self) -> ToneSettings {
+        let s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        ToneSettings { wave: s.wave, freq: s.freq, volume: s.volume, sweep_secs: s.sweep_secs }
+    }
+
+    fn set_tone(&self, t: ToneSettings) {
+        let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        (s.wave, s.freq, s.volume, s.sweep_secs) = (t.wave, t.freq, t.volume, t.sweep_secs);
+    }
+
+    pub fn load_settings(&mut self, s: &crate::settings::Settings) {
+        self.set_tone(ToneSettings {
+            wave: s.wave,
+            freq: s.freq.clamp(20.0, 20_000.0),
+            volume: s.volume.clamp(0.0, 1.0),
+            sweep_secs: s.sweep_secs.clamp(3.0, 30.0),
+        });
+    }
+
     pub fn store_settings(&self, s: &mut crate::settings::Settings) {
-        if let Ok(sh) = self.shared.lock() {
-            s.volume = sh.volume;
-            s.freq = sh.freq;
-            s.wave = sh.wave;
-            s.sweep_secs = sh.sweep_secs;
-        }
+        let t = self.tone_settings();
+        (s.wave, s.freq, s.volume, s.sweep_secs) = (t.wave, t.freq, t.volume, t.sweep_secs);
     }
 
     /// Play a key-press sound effect (no-op if there's no audio device).
@@ -317,9 +365,11 @@ impl SpeakerTest {
         Section { title: "Speakers", jp: "スピーカー", status, lines }
     }
 
+    /// Stop the test tone and any recording being played back.
     pub fn stop(&mut self) {
         if let Ok(mut s) = self.shared.lock() {
             s.mode = Mode::Off;
+            s.clip_pos = s.clip.len();
         }
     }
 
@@ -459,7 +509,9 @@ impl SpeakerTest {
 
             theme::card().show(&mut cols[1], |ui| {
                 theme::card_title(ui, "Settings", "設定", cjk);
-                let mut s = self.shared.lock().unwrap();
+                // Work on copies: holding the lock while drawing would stall the sound.
+                let mut s = self.tone_settings();
+                let before = s;
                 ui.horizontal(|ui| {
                     ui.label(t("Wave"));
                     ui.selectable_value(&mut s.wave, Wave::Sine, t("Sine"));
@@ -470,6 +522,9 @@ impl SpeakerTest {
                 ui.add(egui::Slider::new(&mut s.freq, 20.0..=20000.0).logarithmic(true).suffix(" Hz").text(t("Frequency")));
                 ui.add(egui::Slider::new(&mut s.volume, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).text(t("Volume")));
                 ui.add(egui::Slider::new(&mut s.sweep_secs, 3.0..=30.0).suffix(" s").text(t("Sweep length")));
+                if s != before {
+                    self.set_tone(s);
+                }
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new(t("⚠ Start with the volume low — test tones can be loud.")).size(12.5).color(theme::GLINT));
             });
@@ -549,12 +604,15 @@ fn visualizer(ui: &mut egui::Ui, playing: bool, wave: Wave, freq: f32, volume: f
     }
 }
 
-/// Produce one sample and update `s.live` (which channels sound this frame).
+/// Produce one full-scale sample, and update `s.live` (which channels sound) and `s.gain`
+/// (how loud each one is).
 fn next_sample(s: &mut Shared, sr: f32) -> f32 {
     let dt = 1.0 / sr;
     if s.mode == Mode::Off {
         s.live.iter_mut().for_each(|b| *b = false);
-        return 0.0;
+        if s.gain.iter().all(|g| *g == 0.0) {
+            return 0.0;
+        }
     }
     s.elapsed += dt;
 
@@ -566,6 +624,8 @@ fn next_sample(s: &mut Shared, sr: f32) -> f32 {
             }
             20.0 * (1000.0f32).powf(t) // 20 Hz × 1000^t → 20 kHz
         }
+        // Fading out: keep the pitch it had.
+        Mode::Off => s.current_freq,
         _ => s.freq,
     };
     s.current_freq = freq;
@@ -575,12 +635,19 @@ fn next_sample(s: &mut Shared, sr: f32) -> f32 {
         s.live[i] = match s.mode {
             // Even channels = left side, odd = right (holds for 2.0 / 5.1 / 7.1 pairs).
             Mode::Alternate => (i % 2 == 0) == left,
+            Mode::Off => false,
             _ => s.mask.get(i).copied().unwrap_or(false),
         };
     }
 
+    let step = dt / FADE_SECS;
+    for (g, on) in s.gain.iter_mut().zip(&s.live) {
+        let target = if *on { s.volume } else { 0.0 };
+        *g += (target - *g).clamp(-step, step);
+    }
+
     s.phase = (s.phase + freq * dt) % 1.0;
-    let raw = match s.wave {
+    match s.wave {
         Wave::Sine => (s.phase * TAU).sin(),
         Wave::Square => if s.phase < 0.5 { 0.7 } else { -0.7 },
         Wave::Noise => {
@@ -589,8 +656,7 @@ fn next_sample(s: &mut Shared, sr: f32) -> f32 {
             s.rng ^= s.rng << 5;
             (s.rng as f32 / u32::MAX as f32) * 2.0 - 1.0
         }
-    };
-    raw * s.volume
+    }
 }
 
 /// Linear resampling from `from` Hz to `to` Hz.
@@ -628,6 +694,37 @@ mod tests {
         let (mut heard, mut played) = (vec![None; 6], vec![false; 6]);
         a.restore("Speakers", &mut heard, &mut played);
         assert!(heard.iter().all(|h| h.is_none()));
+    }
+
+    #[test]
+    fn tones_start_and_stop_without_a_click() {
+        use super::*;
+        let mut s = Shared {
+            mode: Mode::Tone,
+            wave: Wave::Square, // the harshest: full level from the first sample
+            freq: 440.0,
+            volume: 0.8,
+            mask: vec![true, false],
+            live: vec![false; 2],
+            gain: vec![0.0; 2],
+            sweep_secs: 10.0,
+            phase: 0.0,
+            elapsed: 0.0,
+            rng: 1,
+            current_freq: 440.0,
+            voices: vec![],
+            clip: vec![],
+            clip_pos: 0,
+        };
+        next_sample(&mut s, 48_000.0);
+        assert!(s.gain[0] > 0.0 && s.gain[0] < 0.01, "starts from silence");
+        (0..1000).for_each(|_| { next_sample(&mut s, 48_000.0); });
+        assert_eq!(s.gain, [0.8, 0.0], "full volume, on the chosen speaker only");
+        s.mode = Mode::Off;
+        next_sample(&mut s, 48_000.0);
+        assert!(s.gain[0] > 0.75, "fades rather than cutting off");
+        (0..1000).for_each(|_| { next_sample(&mut s, 48_000.0); });
+        assert_eq!((s.gain[0], next_sample(&mut s, 48_000.0)), (0.0, 0.0));
     }
 
     use super::resample;

@@ -154,6 +154,11 @@ impl KeyboardTest {
         Section { title: "Keyboard", jp: "キーボード", status, lines }
     }
 
+    /// No key is held any more (called while another page is showing).
+    pub fn release_all(&mut self) {
+        self.down.clear();
+    }
+
     /// Sound effects triggered since the last call (empty when SFX is off).
     pub fn take_sounds(&mut self) -> Vec<crate::sfx_audio::SfxSound> {
         std::mem::take(&mut self.sfx.sounds)
@@ -167,7 +172,8 @@ impl KeyboardTest {
     }
 
     fn handle_input(&mut self, ctx: &egui::Context, mascot: &mut Mascot) {
-        let now = ctx.input(|i| i.time as f32);
+        let time = ctx.input(|i| i.time);
+        let now = time as f32;
         let events: Vec<_> = ctx.input(|i| i.events.clone());
         for ev in events {
             match ev {
@@ -179,7 +185,7 @@ impl KeyboardTest {
                         let first = self.tested.insert(key);
                         if !repeat {
                             self.pending.push((key, first));
-                            if self.chatter.press(key, now as f64) {
+                            if self.chatter.press(key, time) {
                                 self.chatter_at.insert(key, now);
                                 self.log.push_front((tr!("⚠ {0} chatter", pretty(key)), now));
                             } else {
@@ -187,8 +193,12 @@ impl KeyboardTest {
                             }
                             mascot.cheer();
                         }
-                    } else {
-                        self.down.remove(&key);
+                    } else if !self.down.remove(&key) && key == Key::PrintScreen {
+                        // Windows only reports letting go of Print Screen, never pressing it.
+                        let first = self.tested.insert(key);
+                        self.pending.push((key, first));
+                        self.log.push_front((pretty(key), now));
+                        mascot.cheer();
                     }
                     self.log.truncate(10);
                 }

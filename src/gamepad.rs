@@ -4,7 +4,7 @@ use crate::i18n::t;
 use crate::theme::{self, alpha, lerp_color, Mascot};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use gilrs::{Axis, Button, GamepadId, Gilrs};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// The buttons we test. gilrs names them by position (South = bottom face button).
 pub const BUTTONS: [Button; 17] = [
@@ -212,8 +212,8 @@ impl StickWatch {
             let off = v.length();
             if off > DEADZONE && off < 0.6 {
                 self.drift = Some(v);
-            } else if off <= DEADZONE * 0.5 {
-                // Back in the middle: it settled properly.
+            } else if off <= DEADZONE {
+                // Back at rest inside the dead zone: it was being held, not drifting.
                 self.drift = None;
             }
         }
@@ -285,10 +285,42 @@ fn level_text(l: Level) -> &'static str {
     }
 }
 
+/// One controller's results, put aside while another one is being tested.
+#[derive(Default)]
+struct PadResults {
+    tested: HashSet<Button>,
+    left: StickWatch,
+    right: StickWatch,
+    rumble_tried: bool,
+    rumble_kind: Option<Motor>,
+    rumble_felt: Option<bool>,
+    measured: Option<[Rest; 2]>,
+    motion: crate::motion::Checks,
+}
+
+fn pushed(v: f32) -> bool {
+    v.abs() > 0.5
+}
+
+/// Is this event a person using the pad? Worn sticks and triggers send small changes all by
+/// themselves, which must not pull the page over from the pad being tested.
+fn deliberate(ev: &gilrs::EventType) -> bool {
+    use gilrs::EventType as E;
+    match ev {
+        E::ButtonPressed(..) => true,
+        E::ButtonChanged(_, v, _) | E::AxisChanged(_, v, _) => pushed(*v),
+        _ => false,
+    }
+}
+
 pub struct GamepadTest {
     gilrs: Option<Gilrs>,
     error: Option<String>,
     active: Option<GamepadId>,
+    /// The pad the results below belong to (it may be unplugged by now).
+    results_of: Option<GamepadId>,
+    /// Results of the other pads tested.
+    others: HashMap<GamepadId, PadResults>,
     pub tested: HashSet<Button>,
     left: StickWatch,
     right: StickWatch,
@@ -337,6 +369,8 @@ impl Default for GamepadTest {
             gilrs,
             error,
             active: None,
+            results_of: None,
+            others: HashMap::new(),
             tested: HashSet::new(),
             left: Default::default(),
             right: Default::default(),
@@ -373,13 +407,14 @@ fn dev_choice() -> Choice {
 impl GamepadTest {
     /// Read controller events. Called every frame, whatever tab is showing.
     pub fn poll(&mut self, ctx: &egui::Context) {
-        let Some(g) = self.gilrs.as_mut() else { return };
+        // Taken out while reading, so the rest of `self` can be changed; put back below.
+        let Some(mut g) = self.gilrs.take() else { return };
         let now = ctx.input(|i| i.time);
         let mut any = false;
         use gilrs::ev::filter::{axis_dpad_to_button, Filter, Jitter};
         let jitter = Jitter::new();
         while let Some(raw) = g.next_event() {
-            let Some(ev) = Some(raw).filter_ev(&axis_dpad_to_button, g).filter_ev(&jitter, g) else { continue };
+            let Some(ev) = Some(raw).filter_ev(&axis_dpad_to_button, &mut g).filter_ev(&jitter, &mut g) else { continue };
             if ev.is_dropped() {
                 continue;
             }
@@ -387,11 +422,10 @@ impl GamepadTest {
             any = true;
             // Follow whichever pad was used last.
             if self.active != Some(ev.id) {
-                self.active = Some(ev.id);
-                let pad = g.gamepad(ev.id);
-                self.name = Some(pad.name().to_string());
-                self.detected = detect(pad.vendor_id(), pad.product_id(), pad.name());
-                self.swap_xy = needs_xy_swap(&pad);
+                if !deliberate(&ev.event) {
+                    continue;
+                }
+                self.adopt(&g, ev.id);
             }
             if let gilrs::EventType::ButtonPressed(b, _) = ev.event {
                 self.tested.insert(swap_xy(b, self.swap_xy));
@@ -410,11 +444,8 @@ impl GamepadTest {
             ctx.request_repaint();
         }
         if self.active.is_none() {
-            if let Some((id, pad)) = g.gamepads().next() {
-                self.active = Some(id);
-                self.name = Some(pad.name().to_string());
-                self.detected = detect(pad.vendor_id(), pad.product_id(), pad.name());
-                self.swap_xy = needs_xy_swap(&pad);
+            if let Some(id) = g.gamepads().next().map(|(id, _)| id) {
+                self.adopt(&g, id);
             }
         }
         if let Some(pad) = self.active.and_then(|id| g.connected_gamepad(id)) {
@@ -440,6 +471,39 @@ impl GamepadTest {
         }
         if any {
             ctx.request_repaint();
+        }
+        self.gilrs = Some(g);
+    }
+
+    /// Show this pad from now on.
+    fn adopt(&mut self, g: &Gilrs, id: GamepadId) {
+        self.active = Some(id);
+        let pad = g.gamepad(id);
+        self.name = Some(pad.name().to_string());
+        self.detected = detect(pad.vendor_id(), pad.product_id(), pad.name());
+        self.swap_xy = needs_xy_swap(&pad);
+        // Results belong to the pad they came from: another pad starts with its own.
+        if let Some(old) = self.results_of.replace(id).filter(|old| *old != id) {
+            self.measuring = None;
+            self.trail = Default::default();
+            let theirs = self.others.remove(&id).unwrap_or_default();
+            let mine = self.swap_results(theirs);
+            self.others.insert(old, mine);
+        }
+    }
+
+    /// Put `new` in place and hand back the results that were showing.
+    fn swap_results(&mut self, new: PadResults) -> PadResults {
+        use std::mem::replace;
+        PadResults {
+            tested: replace(&mut self.tested, new.tested),
+            left: replace(&mut self.left, new.left),
+            right: replace(&mut self.right, new.right),
+            rumble_tried: replace(&mut self.rumble_tried, new.rumble_tried),
+            rumble_kind: replace(&mut self.rumble_kind, new.rumble_kind),
+            rumble_felt: replace(&mut self.rumble_felt, new.rumble_felt),
+            measured: replace(&mut self.measured, new.measured),
+            motion: replace(&mut self.motion.checks, new.motion),
         }
     }
 
@@ -544,6 +608,13 @@ impl GamepadTest {
         }
     }
 
+    /// Forget every pad's results.
+    pub fn clear_results(&mut self) {
+        self.reset();
+        self.others.clear();
+    }
+
+    /// Start this pad's test again.
     pub fn reset(&mut self) {
         self.stop_rumble();
         self.motion.reset();
@@ -1209,6 +1280,39 @@ mod tests {
         assert_eq!(swap_xy(Button::North, true), Button::West);
         assert_eq!(swap_xy(Button::South, true), Button::South);
         assert_eq!(swap_xy(Button::West, false), Button::West);
+    }
+
+    #[test]
+    fn holding_a_stick_is_not_drift_but_resting_off_centre_is() {
+        let mut w = StickWatch::default();
+        let rest = |w: &mut StickWatch, x: f32, from: f64| (0..20).for_each(|i| w.update(Vec2::new(x, 0.0), from + i as f64 * 0.1));
+        rest(&mut w, 0.3, 1.0);
+        assert!(w.drift.is_some(), "still and off-centre");
+        rest(&mut w, 0.08, 5.0); // let go: a normal stick rests a little off
+        assert!(w.drift.is_none(), "it was only being held");
+        rest(&mut w, 0.2, 10.0);
+        assert!(w.drift.is_some());
+    }
+
+    #[test]
+    fn each_pad_keeps_its_own_results() {
+        let mut g = GamepadTest { gilrs: None, ..Default::default() };
+        g.tested.insert(Button::South);
+        g.rumble_felt = Some(false);
+        let first = g.swap_results(PadResults::default());
+        assert!(g.tested.is_empty() && g.rumble_felt.is_none(), "a new pad starts clean");
+        g.tested.insert(Button::East);
+        let second = g.swap_results(first);
+        assert!(g.tested.contains(&Button::South) && g.rumble_felt == Some(false));
+        assert!(second.tested.contains(&Button::East));
+    }
+
+    #[test]
+    fn stick_noise_does_not_take_over_from_the_pad_in_use() {
+        use gilrs::EventType as E;
+        assert!(!pushed(0.12) && pushed(-0.9), "sticks");
+        assert!(!pushed(0.1) && pushed(1.0), "triggers");
+        assert!(!deliberate(&E::Connected) && !deliberate(&E::Disconnected));
     }
 
     #[test]

@@ -168,7 +168,8 @@ impl MicTest {
                 device.build_input_stream(
                     stream_config.clone(),
                     move |data: &[$t], _| {
-                        let Ok(mut s) = shared.try_lock() else { return };
+                        // Wait for the lock: skipping a block would leave a click in the recording.
+                        let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
                         let mut peak = 0.0f32;
                         let mut sum = 0.0f32;
                         let mut frames = 0usize;

@@ -98,7 +98,7 @@ impl App {
         self.keyboard.reset();
         self.mouse.reset();
         self.touch.reset();
-        self.gamepad.reset();
+        self.gamepad.clear_results();
         self.pixels.clear_results();
         self.speakers.clear_results();
         self.mic.clear_results();

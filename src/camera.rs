@@ -58,14 +58,24 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(cam: CamInfo) -> Self {
+    /// `before` is the previous camera thread: it's waited for, so the device is free again.
+    fn start(cam: CamInfo, before: Option<JoinHandle<()>>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let shared = Arc::new(Mutex::new(Shared::default()));
         let (s2, sh2) = (stop.clone(), shared.clone());
         let handle = std::thread::Builder::new()
             .name("camera".into())
             .spawn(move || {
-                let result = if demo() { demo_capture(&s2, &sh2) } else { capture(cam, &s2, &sh2) };
+                if let Some(h) = before {
+                    let _ = h.join();
+                }
+                let result = if s2.load(Ordering::Relaxed) {
+                    Ok(()) // stopped again before it could start
+                } else if demo() {
+                    demo_capture(&s2, &sh2)
+                } else {
+                    capture(cam, &s2, &sh2)
+                };
                 let mut sh = sh2.lock().unwrap_or_else(|e| e.into_inner());
                 if let Err(e) = result {
                     sh.error = Some(e);
@@ -76,19 +86,11 @@ impl Worker {
         Self { stop, shared, handle }
     }
 
-    fn shutdown(&mut self) {
+    /// Tell the thread to turn the camera off. It notices after at most one frame; a stuck
+    /// camera can take seconds, so the window doesn't wait for it here.
+    fn shutdown(&mut self) -> Option<JoinHandle<()>> {
         self.stop.store(true, Ordering::Relaxed);
-        // Wait for the thread so the device is free if the user starts it again right away.
-        // It notices the flag after at most one frame.
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
-        }
-    }
-}
-
-impl Drop for Worker {
-    fn drop(&mut self) {
-        self.shutdown();
+        self.handle.take()
     }
 }
 
@@ -109,6 +111,8 @@ pub struct CameraTest {
     cams: Option<Vec<CamInfo>>,
     selected: usize,
     worker: Option<Worker>,
+    /// The last camera thread, which may still be turning its camera off.
+    closing: Option<JoinHandle<()>>,
     texture: Option<egui::TextureHandle>,
     seen_generation: u64,
     mirror: bool,
@@ -134,7 +138,7 @@ impl CameraTest {
     /// Turn the camera off (called when leaving the tab, too).
     pub fn stop(&mut self) {
         if let Some(mut w) = self.worker.take() {
-            w.shutdown();
+            self.closing = w.shutdown();
         }
         self.frame_info = None;
     }
@@ -153,7 +157,8 @@ impl CameraTest {
         self.last_light = None;
         self.started_at = now;
         self.summary = Some(Summary { name: cam.name.clone(), ..Default::default() });
-        self.worker = Some(Worker::start(cam));
+        self.seen_generation = 0;
+        self.worker = Some(Worker::start(cam, self.closing.take()));
     }
 
     /// Copy news from the capture thread: a new frame, the frame rate, errors.
@@ -852,13 +857,13 @@ mod hardware {
             println!("camera: {}", c.name);
         }
         let Some(cam) = cams.into_iter().next() else { return };
-        let mut w = Worker::start(cam);
+        let mut w = Worker::start(cam, None);
         for _ in 0..5 {
             std::thread::sleep(std::time::Duration::from_secs(1));
             let sh = w.shared.lock().unwrap();
             println!("after 1 s more: frames {} fps {}", sh.frames, sh.fps);
         }
-        w.shutdown();
+        drop(w.shutdown().map(|h| h.join()));
         let sh = w.shared.lock().unwrap();
         println!("mode {:?} frames {} fps {} error {:?}", sh.mode, sh.frames, sh.fps, sh.error);
         if let Some(f) = &sh.frame {

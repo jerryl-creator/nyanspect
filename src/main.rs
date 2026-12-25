@@ -332,13 +332,14 @@ impl eframe::App for App {
         }
         let perf_t0 = std::time::Instant::now();
         self.refresh_statuses();
+        let perf_status = perf_t0.elapsed();
         if self.report.capturing() {
             // A plain background, so the pieces of the report image join without seams.
             ctx.layer_painter(egui::LayerId::background()).rect_filled(ctx.content_rect(), 0.0, theme::BG_TOP);
         } else {
             self.bg.paint(ctx);
         }
-        let perf_bg = perf_t0.elapsed();
+        let perf_bg = perf_t0.elapsed() - perf_status;
 
         let compact = shell::is_compact(ctx);
         egui::Panel::left("nav")
@@ -358,6 +359,15 @@ impl eframe::App for App {
         self.speakers.follow_device(ctx.input(|i| i.time));
         // The battery test keeps reading while other pages are open.
         self.system.tick(ctx);
+        let sounds = self.tab == Tab::Audio || (self.tab == Tab::Keyboard && self.keyboard.sfx.enabled);
+        self.speakers.rest_when_idle(sounds, ctx.input(|i| i.time));
+        // Keys and buttons let go on another page would look held down here.
+        if self.tab != Tab::Keyboard {
+            self.keyboard.release_all();
+        }
+        if self.tab != Tab::Mouse {
+            self.mouse.release_all();
+        }
         if self.tab != Tab::Audio {
             self.speakers.stop();
             // Privacy: the microphone is only ever open while the Audio tab is showing.

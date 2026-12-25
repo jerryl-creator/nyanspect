@@ -131,7 +131,13 @@ pub fn unique_gpus(seen: &[AdapterSeen]) -> Vec<Gpu> {
 /// because no driver is loaded. Falls back to the renderer's own name.
 fn gpu_list(renderer: &str) -> Vec<Gpu> {
     let mut gpus = GPUS.get().cloned().unwrap_or_default();
-    gpus.extend(driverless_gpus(&gpus));
+    // Looked up once: this scans every PCI device, and the report is built on every frame.
+    static DRIVERLESS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    let vendors = DRIVERLESS.get_or_init(|| driverless_gpus(&gpus));
+    gpus.extend(vendors.iter().map(|v| Gpu {
+        name: tr!("{0} GPU (no driver loaded)", v),
+        kind: if *v == "Intel" { GpuKind::Integrated } else { GpuKind::Discrete },
+    }));
     if gpus.is_empty() && !renderer.is_empty() && renderer != "?" {
         gpus.push(Gpu { name: renderer.split(" · ").next().unwrap_or(renderer).to_string(), kind: GpuKind::Other });
     }
@@ -161,8 +167,9 @@ pub fn gpu_rows(gpus: &[Gpu]) -> Vec<(&'static str, String)> {
         .collect()
 }
 
+/// Makers of the GPUs that have no driver.
 #[cfg(target_os = "linux")]
-fn driverless_gpus(known: &[Gpu]) -> Vec<Gpu> {
+fn driverless_gpus(known: &[Gpu]) -> Vec<&'static str> {
     // A display controller with no kernel driver bound never reaches the graphics library.
     let mut out = Vec::new();
     let Ok(dir) = std::fs::read_dir("/sys/bus/pci/devices") else { return out };
@@ -181,14 +188,13 @@ fn driverless_gpus(known: &[Gpu]) -> Vec<Gpu> {
         if vendor.is_empty() || known.iter().any(|g| g.name.to_ascii_lowercase().contains(&vendor.to_ascii_lowercase())) {
             continue;
         }
-        let kind = if vendor == "Intel" { GpuKind::Integrated } else { GpuKind::Discrete };
-        out.push(Gpu { name: tr!("{0} GPU (no driver loaded)", vendor), kind });
+        out.push(vendor);
     }
     out
 }
 
 #[cfg(not(target_os = "linux"))]
-fn driverless_gpus(_known: &[Gpu]) -> Vec<Gpu> {
+fn driverless_gpus(_known: &[Gpu]) -> Vec<&'static str> {
     Vec::new()
 }
 
@@ -878,6 +884,10 @@ fn read_drives() -> Vec<Drive> {
     names.sort();
     for name in names {
         if ["loop", "ram", "zram", "dm-", "md", "sr", "fd", "nbd"].iter().any(|p| name.starts_with(p)) {
+            continue;
+        }
+        // The small boot and key-storage areas of an eMMC chip aren't drives of their own.
+        if name.starts_with("mmcblk") && (name.contains("boot") || name.contains("rpmb")) {
             continue;
         }
         let read = |f: &str| std::fs::read_to_string(format!("/sys/block/{name}/{f}")).map(|s| s.trim().to_string()).unwrap_or_default();

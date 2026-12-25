@@ -158,6 +158,7 @@ impl PixelTest {
         let time = ui.input(|i| i.time as f32);
 
         theme::card().show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 let opts: Vec<_> = Mode::TABS.iter().map(|m| (*m, t(m.label()), t(m.hint()))).collect();
                 if theme::segmented(ui, "disp-mode", &opts, &mut self.mode) {

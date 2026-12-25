@@ -17,7 +17,9 @@ case "$(uname -m)" in
 esac
 PACKAGE="nyanspect-linux-$ARCH.tar.gz"
 
-CARGO_PROFILE_RELEASE_STRIP=true cargo build --release --locked
+# Smaller download: optimize across all crates at once (slower to build, so not the default).
+export CARGO_PROFILE_RELEASE_STRIP=true CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+cargo build --release --locked
 
 STAGE=dist/nyanspect
 rm -rf "$STAGE"
